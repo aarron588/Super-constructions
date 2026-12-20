@@ -77,6 +77,7 @@ function openModal(customer = null) {
   document.querySelector("#customer-phone").value = customer?.phone || "";
   document.querySelector("#customer-active").checked = customer?.active ?? true;
   document.querySelector("#customer-active-field").hidden = !customer;
+  document.querySelector("#customer-password-field").hidden = Boolean(customer);
   fillProjectOptions(customer?.project_ids || []);
   form.querySelector('button[type="submit"]').textContent = customer ? "Save changes" : "Create account";
   modal.classList.add("open");
@@ -129,7 +130,12 @@ form.addEventListener("submit", async (event) => {
     phone: document.querySelector("#customer-phone").value.trim(),
     project_ids: selectedProjectIds(),
   };
-  if (id) payload.active = document.querySelector("#customer-active").checked;
+  if (id) {
+    payload.active = document.querySelector("#customer-active").checked;
+  } else {
+    const password = document.querySelector("#customer-password").value;
+    if (password) payload.password = password;
+  }
   try {
     const response = await fetch(id ? `/api/customers/${encodeURIComponent(id)}` : "/api/customers", {
       method: id ? "PUT" : "POST",

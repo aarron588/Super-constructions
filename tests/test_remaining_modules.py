@@ -392,6 +392,37 @@ class RemainingModuleApiTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertIn("Admin sign-in", error["error"])
 
+    def test_customer_creation_accepts_custom_password_without_storing_plaintext(self):
+        status, error = self.request("/api/customers", "POST", {
+            "name": "Short password customer",
+            "project_ids": [],
+            "password": "short",
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("12 and 1024", error["error"])
+
+        password = "customer-chosen-password"
+        status, created = self.request("/api/customers", "POST", {
+            "name": "Custom password customer",
+            "project_ids": [],
+            "password": password,
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual(created["customer"]["id"], "CUS-001")
+        self.assertEqual(created["customer"]["login_id"], "CUS-001")
+        self.assertEqual(created["initial_password"], password)
+
+        stored_customer = app.read_customers()[0]
+        self.assertNotIn("password", stored_customer)
+        self.assertNotEqual(stored_customer["password_hash"], password)
+        self.assertTrue(app.verify_password(password, stored_customer["password_hash"]))
+        status, _, cookie = self.request_for_cookie("/api/customer/login", {
+            "login_id": "CUS-001",
+            "password": password,
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(cookie.startswith("customer_session="))
+
     def test_monthly_report_separates_material_purchases_from_usage(self):
         status, material = self.request("/api/materials", "POST", {
             "name": "Cement",

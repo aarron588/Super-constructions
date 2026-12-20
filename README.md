@@ -24,8 +24,10 @@ at `/admin-config-status`. Use a long, unique admin password.
 Set `COOKIE_SECURE=true` when serving the app over HTTPS behind a reverse proxy.
 
 Admins can open **Customers** in the workspace to assign projects and create
-customer accounts. Each account receives a generated login ID and password,
-shown once after creation. Share these details directly with the customer.
+customer accounts. Each account receives a generated customer ID used as its
+login ID. Admins can choose a password during creation or leave it blank for a
+generated password; the login ID and password are shown once after creation.
+Share these details directly with the customer.
 Resetting a password generates a new password and signs out that customer's
 active sessions. Customers sign in at `/customer-portal` and
 can only see the projects and work updates assigned to their account.

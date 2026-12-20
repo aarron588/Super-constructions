@@ -1100,6 +1100,7 @@ select:focus-visible, textarea:focus-visible {
 .customer-active-field { display: flex !important; grid-column: 1/-1; align-items: center; gap: 8px !important; }
 .customer-active-field input { width: 16px; height: 16px; margin: 0; }
 .customer-editor .customer-active-field[hidden] { display: none !important; }
+.customer-editor .customer-password-field[hidden] { display: none !important; }
 .topbar-actions .secondary-button { min-height: 32px; }
 
 @media (max-width: 760px) {

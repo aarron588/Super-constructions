@@ -30,7 +30,7 @@
         <section class="welcome-row customer-heading"><div><p class="eyebrow">CUSTOMER ACCESS</p><h1>Customers</h1><p class="welcome-subtitle">Assign projects and provide customers with secure access to their updates.</p></div><button class="primary-button" id="add-customer" type="button"><span>＋</span> Add customer</button></section>
         <section class="credential-notice" id="credential-notice" hidden aria-live="polite">
           <div><p class="eyebrow">SHARE THESE DETAILS SECURELY</p><h2>Customer login is ready</h2><p>The temporary password is shown only once. Share it directly with the customer.</p></div>
-          <div class="credential-values"><div><span>Login ID</span><strong id="issued-login-id"></strong></div><div><span>Password</span><strong id="issued-password"></strong></div></div>
+          <div class="credential-values"><div><span>Customer ID / Login ID</span><strong id="issued-login-id"></strong></div><div><span>Password</span><strong id="issued-password"></strong></div></div>
           <button class="secondary-button" id="copy-credentials" type="button">Copy details</button>
           <button class="credential-dismiss" id="dismiss-credentials" type="button" aria-label="Dismiss credentials">×</button>
         </section>
@@ -51,6 +51,7 @@
       <label>Customer name *<input id="customer-name" required maxlength="120" placeholder="Customer or company name"></label>
       <label>Phone number<input id="customer-phone" maxlength="40" type="tel" placeholder="Optional contact number"></label>
       <label class="form-full">Assigned projects<select id="customer-projects" multiple size="5" aria-describedby="customer-project-help"></select><small class="field-help" id="customer-project-help">Hold Ctrl (Windows) or Command (Mac) to select multiple projects.</small></label>
+      <label class="form-full customer-password-field" id="customer-password-field">Password (optional)<input id="customer-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" placeholder="Leave blank to generate one"><small class="field-help">Choose at least 12 characters, or leave blank for a generated password.</small></label>
       <label class="customer-active-field" id="customer-active-field"><input id="customer-active" type="checkbox" checked> Allow this customer to sign in</label>
     </div><p class="form-error" id="customer-form-error" role="alert"></p>
     <div class="modal-actions"><button class="secondary-button" id="customer-cancel" type="button">Cancel</button><button class="primary-button" type="submit">Create account</button></div></form>

@@ -370,10 +370,15 @@ def validate_customer(customer):
     name = str(customer.get("name", "")).strip()
     phone = str(customer.get("phone", "")).strip()
     project_ids = customer.get("project_ids", [])
+    password = customer.get("password")
     if not name or len(name) > 120:
         raise ValueError("Enter a customer name of 1 to 120 characters")
     if len(phone) > 40:
         raise ValueError("Phone number must be 40 characters or fewer")
+    if password is not None and (
+        not isinstance(password, str) or len(password) < 12 or len(password) > 1024
+    ):
+        raise ValueError("A custom password must be between 12 and 1024 characters")
     if not isinstance(project_ids, list) or len(project_ids) > 100:
         raise ValueError("Choose valid projects for this customer")
     project_ids = list(dict.fromkeys(str(project_id).strip() for project_id in project_ids))
@@ -1930,12 +1935,12 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         if path == "/api/customers":
             try:
                 customer = parse_json_request(self)
-                allowed_fields = {"name", "phone", "project_ids"}
+                allowed_fields = {"name", "phone", "project_ids", "password"}
                 if not isinstance(customer, dict) or set(customer) - allowed_fields:
                     raise ValueError("Customer details include unsupported fields")
                 validate_customer(customer)
+                password = customer.pop("password", None) or secrets.token_urlsafe(12)
                 customer_id = next_customer_id()
-                password = secrets.token_urlsafe(12)
                 customer.update({
                     "id": customer_id,
                     "login_id": customer_id,
