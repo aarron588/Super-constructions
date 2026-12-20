@@ -1698,6 +1698,15 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        if (
+            path in {"/admin-setup", "/admin-setup.html"}
+            and get_database_url()
+            and admin_accounts_exist()
+        ):
+            self.send_response(302)
+            self.send_header("Location", "/admin-login")
+            self.end_headers()
+            return
         if path == "/api/admin/session":
             self.send_json({"authenticated": self.has_admin_session()})
             return
@@ -1824,6 +1833,15 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         path = urlparse(self.path).path
+        if (
+            path in {"/admin-setup", "/admin-setup.html"}
+            and get_database_url()
+            and admin_accounts_exist()
+        ):
+            self.send_response(302)
+            self.send_header("Location", "/admin-login")
+            self.end_headers()
+            return
         if path not in {
             "/admin-login", "/admin-login.html",
             "/admin-config-status", "/admin-config-status.html",

@@ -167,6 +167,11 @@ class RemainingModuleApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result, {"configured": True, "setup_available": False})
 
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with patch.object(app, "admin_accounts_exist", return_value=True):
+                with urllib.request.urlopen(self.base_url + "/admin-setup") as response:
+                    self.assertTrue(response.geturl().endswith("/admin-login"))
+
         with urllib.request.urlopen(self.base_url + "/admin-config-status") as response:
             page = response.read().decode("utf-8")
         self.assertIn("Admin account status", page)
