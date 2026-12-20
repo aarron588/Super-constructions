@@ -38,18 +38,25 @@ class FakeCursor:
 
     def execute(self, query, parameters=None):
         self.result = FakeResult()
+        self.rows = []
         if query.startswith("INSERT"):
-            collection, value = parameters
-            records = json.loads(value)
-            if "DO NOTHING" in query:
-                self.connection.database.setdefault(collection, records)
-            else:
-                self.connection.database[collection] = records
-        if query.startswith("SELECT"):
+            for index in range(0, len(parameters), 2):
+                collection, value = parameters[index:index + 2]
+                records = json.loads(value)
+                if "DO NOTHING" in query:
+                    self.connection.database.setdefault(collection, records)
+                else:
+                    self.connection.database[collection] = records
+        if query.startswith("SELECT collection, records"):
+            self.rows = list(self.connection.database.items())
+        elif query.startswith("SELECT"):
             self.result = FakeResult(self.connection.database.get(parameters[0]))
 
     def fetchone(self):
         return self.result.fetchone()
+
+    def fetchall(self):
+        return self.rows
 
     def close(self):
         pass
@@ -77,6 +84,40 @@ class NeonStoreTests(unittest.TestCase):
 
             self.assertEqual(database["projects"], updated_records)
             self.assertEqual(json.loads(file_path.read_text(encoding="utf-8")), original_records)
+
+    def test_cached_store_reads_reuse_one_connection_per_operation(self):
+        database = {}
+        connections = []
+
+        def connect(**kwargs):
+            connection = FakeConnection(database)
+            connections.append(connection)
+            return connection
+
+        fake_pg8000 = SimpleNamespace(dbapi=SimpleNamespace(connect=connect))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            projects_path = Path(temp_dir) / "projects.json"
+            invoices_path = Path(temp_dir) / "invoices.json"
+            projects_path.write_text('[{"id": "PRJ-001"}]', encoding="utf-8")
+            invoices_path.write_text('[{"id": "INV-001"}]', encoding="utf-8")
+
+            @app.cache_store_reads
+            def read_collections():
+                projects = app.read_store(projects_path)
+                self.assertIs(app.read_store(projects_path), projects)
+                return projects, app.read_store(invoices_path)
+
+            with patch.dict(os.environ, {"DATABASE_URL": "postgresql://test"}):
+                with patch.dict(sys.modules, {"pg8000": fake_pg8000}):
+                    projects, invoices = read_collections()
+
+            self.assertEqual(projects, [{"id": "PRJ-001"}])
+            self.assertEqual(invoices, [{"id": "INV-001"}])
+            self.assertEqual(len(connections), 1)
+            self.assertEqual(database, {
+                "projects": [{"id": "PRJ-001"}],
+                "invoices": [{"id": "INV-001"}],
+            })
 
 
 if __name__ == "__main__":

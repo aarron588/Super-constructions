@@ -879,3 +879,153 @@ h1 { color: #1d3026; font-size: clamp(25px, 2.5vw, 33px); }
   .project-summary strong, .material-summary strong, .expense-summary strong,
   .module-summary strong, .customer-summary strong { font-size: 16px; }
 }
+
+/* Professional finish: clearer type, consistent accents, and quieter surfaces. */
+:root {
+  --muted: #64746a;
+  --line: #e2e9e3;
+  --navy: #1d3026;
+  --blue: #256b4f;
+  color: #23352a;
+  background: #f4f6f4;
+}
+
+body {
+  background: #f4f6f4;
+  color: #23352a;
+  font-size: 14px;
+}
+
+.sidebar {
+  border-right-color: #e2e9e3;
+  box-shadow: 6px 0 24px rgba(27, 55, 38, .035);
+}
+
+.brand-name { color: #20352a; }
+.workspace-label, .nav-section-label { color: #718077; }
+.nav-section-label { margin-top: 25px; }
+.nav-link { color: #5f7065; font-size: 13px; }
+.nav-link.active { color: #205e43; background: #eaf3ed; }
+.nav-link:not(.active):hover { background: #f4f7f4; color: #2e5440; }
+.profile-copy span, .breadcrumbs, .welcome-subtitle,
+.panel-heading p, .metric-change { color: #68786e; }
+
+.topbar {
+  height: 70px;
+  border-bottom-color: #e2e9e3;
+  background: rgba(255, 255, 255, .96);
+}
+
+.breadcrumbs { font-size: 12px; }
+.breadcrumbs strong { color: #2c4033; }
+.demo-badge { border-radius: 7px; font-size: 9px; }
+.page-content { padding-top: 32px; }
+.welcome-row { border-color: #e3eae4; }
+.eyebrow { color: #4f8064; font-size: 10px; }
+h1 { color: #1f3328; font-size: clamp(27px, 2.5vw, 34px); }
+.welcome-subtitle { font-size: 14px; }
+
+.metric-card,
+.module-summary article,
+.material-summary article,
+.expense-summary article,
+.project-summary article,
+.customer-summary article,
+.invoice-summary article {
+  border-color: #e2e9e3;
+  border-radius: 12px;
+  box-shadow: 0 3px 12px rgba(27, 55, 38, .035);
+}
+
+.metric-card { padding: 18px; }
+.metric-label { color: #5f7065; font-size: 12px; }
+.metric-value { color: #20352a; font-size: 27px; }
+.metric-change { font-size: 11px; }
+.content-grid { gap: 18px; }
+.panel { border-color: #e2e9e3; box-shadow: 0 4px 16px rgba(27, 55, 38, .035); }
+.panel-heading { padding: 19px 20px 16px; }
+.panel-heading h2 { color: #263a2e; font-size: 15px; }
+.panel-heading p { font-size: 11px; }
+.project-name, .activity-title { color: #304337; font-size: 12px; }
+.project-location, .activity-description { color: #68786e; font-size: 10px; }
+.progress-label { color: #68786e; font-size: 9px; }
+.progress-label strong { color: #344b3b; font-size: 10px; }
+.progress-track { background: #e9eee9; }
+.progress-bar { background: #34815d; }
+
+.text-button,
+.project-expand-button,
+.row-button.edit,
+.row-button.payment,
+.row-button.convert,
+.row-button.print,
+.row-button.stock-in,
+.row-button.attendance { color: #256b4f; }
+
+.primary-button {
+  border-color: #256b4f;
+  border-radius: 8px;
+  background: #256b4f;
+}
+.primary-button:hover {
+  border-color: #1d5b42;
+  background: #1d5b42;
+}
+.secondary-button { border-radius: 8px; }
+.row-button { border-radius: 7px; font-size: 10px; }
+.search-box, .customer-toolbar select { border-color: #dce5de; }
+.search-box input { color: #2d4034; font-size: 12px; }
+.customer-toolbar select { color: #43564a; font-size: 12px; }
+
+.customer-table th {
+  height: 44px;
+  background: #f5f8f5;
+  color: #586a5e;
+  font-size: 10px;
+}
+.customer-table td {
+  height: 62px;
+  color: #4b5c50;
+  font-size: 11px;
+}
+.customer-person strong,
+.project-cell strong,
+.schedule-cell strong,
+.amount-cell strong,
+.estimate-project-name,
+.estimate-amount { color: #2c4033; font-size: 11px; }
+.customer-person small,
+.project-cell small,
+.schedule-cell small,
+.amount-cell small,
+.estimate-project-id { color: #68786e; font-size: 9px; }
+.customer-table tbody tr:hover { background: #f6f9f6; }
+.status, .project-status, .payment-direction, .expense-category { font-size: 10px; }
+
+.form-grid label, .estimate-bottom-grid > label { color: #405448; font-size: 11px; }
+.form-grid input, .form-grid select, .form-grid textarea,
+.estimate-items-table input, .estimate-items-table select,
+.estimate-calculator input { color: #2d4034; font-size: 12px; }
+.form-grid input:focus, .form-grid select:focus, .form-grid textarea:focus,
+.search-box:focus-within, .customer-toolbar select:focus {
+  border-color: #69a080;
+  box-shadow: 0 0 0 3px rgba(49, 122, 82, .13);
+}
+
+button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible {
+  outline-color: #347b57;
+}
+.page-footer { color: #718077; }
+.loading-card, .loading-row, .table-loading, .error-message { font-size: 12px; }
+
+@media (max-width: 760px) {
+  .topbar { height: 60px; }
+  .page-content { padding-top: 20px; }
+  .welcome-row { padding: 18px; }
+  .welcome-subtitle { font-size: 13px; }
+  .metric-label { font-size: 11px; }
+  .metric-value { font-size: 23px; }
+  .panel-heading { padding: 16px; }
+  .form-grid input, .form-grid select, .form-grid textarea { font-size: 16px; }
+}

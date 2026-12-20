@@ -4,8 +4,10 @@ import os
 import re
 import ssl
 from datetime import date, timedelta
+from functools import wraps
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import local
 from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
@@ -25,13 +27,100 @@ EMPLOYEES_FILE = ROOT / "data" / "employees.json"
 PROGRESS_FILE = ROOT / "data" / "progress.json"
 PAYMENTS_FILE = ROOT / "data" / "payments.json"
 PROJECTS_FILE.parent.mkdir(exist_ok=True)
+_store_read_state = local()
 
 
 def read_store(file_path):
+    state = getattr(_store_read_state, "value", None)
+    cache_key = str(file_path.resolve())
+    if state is not None and cache_key in state["records"]:
+        return state["records"][cache_key]
+
     database_url = get_database_url()
     if database_url:
-        return read_database_store(file_path, database_url)
-    return read_store_from_file(file_path)
+        if state is not None:
+            load_database_cache(state, database_url)
+            collection = file_path.stem
+            if collection not in state["database_records"]:
+                records = read_store_from_file(file_path)
+                state["database_records"][collection] = records
+                state["pending_seeds"][collection] = records
+            else:
+                records = state["database_records"][collection]
+        else:
+            records = read_database_store(file_path, database_url)
+    else:
+        records = read_store_from_file(file_path)
+
+    if state is not None:
+        state["records"][cache_key] = records
+    return records
+
+
+def load_database_cache(state, database_url):
+    if state["database_loaded"]:
+        return
+
+    connection = connect_to_database(database_url)
+    state["connection"] = connection
+    ensure_database_table(connection)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SELECT collection, records FROM app_data")
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+    state["database_records"] = {
+        collection: json.loads(records) if isinstance(records, str) else records
+        for collection, records in rows
+    }
+    state["database_loaded"] = True
+    connection.commit()
+
+
+def save_database_seeds(state):
+    pending = state["pending_seeds"]
+    if not pending:
+        return
+
+    values = []
+    parameters = []
+    for collection, records in pending.items():
+        values.append("(%s, %s::jsonb)")
+        parameters.extend((collection, json.dumps(records)))
+    query = (
+        "INSERT INTO app_data (collection, records) VALUES "
+        + ", ".join(values)
+        + " ON CONFLICT (collection) DO NOTHING"
+    )
+    execute_database(state["connection"], query, tuple(parameters))
+    state["connection"].commit()
+
+
+def cache_store_reads(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        if getattr(_store_read_state, "value", None) is not None:
+            return function(*args, **kwargs)
+
+        state = {
+            "records": {},
+            "database_loaded": False,
+            "database_records": {},
+            "pending_seeds": {},
+            "connection": None,
+        }
+        _store_read_state.value = state
+        try:
+            result = function(*args, **kwargs)
+            save_database_seeds(state)
+            return result
+        finally:
+            _store_read_state.value = None
+            if state["connection"] is not None:
+                state["connection"].close()
+
+    return wrapped
 
 
 def get_database_url():
@@ -65,6 +154,7 @@ def connect_to_database(database_url):
         port=parsed_url.port or 5432,
         database=unquote(parsed_url.path.lstrip("/")),
         ssl_context=ssl_context,
+        timeout=20,
     )
 
 
@@ -880,6 +970,7 @@ def validate_progress_entry(entry):
     })
 
 
+@cache_store_reads
 def build_payment_ledger():
     ledger = []
     for invoice in read_invoices():
@@ -990,6 +1081,7 @@ def project_payroll_cost(employee, month=None):
     )
 
 
+@cache_store_reads
 def build_reports(month):
     try:
         date.fromisoformat(month + "-01")
@@ -1132,6 +1224,7 @@ def compact_currency(value):
     return "₹{:,.0f}".format(value)
 
 
+@cache_store_reads
 def build_dashboard_data():
     projects = read_projects()
     invoices = read_invoices()
