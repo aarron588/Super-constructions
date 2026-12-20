@@ -47,8 +47,10 @@ class ExpenseApiTests(unittest.TestCase):
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.original_expenses_file = app.EXPENSES_FILE
         cls.original_projects_file = app.PROJECTS_FILE
+        cls.original_customer_projects_file = app.CUSTOMER_PROJECTS_FILE
         app.EXPENSES_FILE = Path(cls.temp_dir.name) / "expenses.json"
         app.PROJECTS_FILE = Path(cls.temp_dir.name) / "projects.json"
+        app.CUSTOMER_PROJECTS_FILE = Path(cls.temp_dir.name) / "customer_projects.json"
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), QuietConstructionHandler)
         cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.server_thread.start()
@@ -72,6 +74,7 @@ class ExpenseApiTests(unittest.TestCase):
         cls.server.server_close()
         app.EXPENSES_FILE = cls.original_expenses_file
         app.PROJECTS_FILE = cls.original_projects_file
+        app.CUSTOMER_PROJECTS_FILE = cls.original_customer_projects_file
         app.admin_accounts_exist = cls.original_admin_accounts_exist
         app.read_admin_user = cls.original_read_admin_user
         app.create_first_admin = cls.original_create_first_admin
@@ -87,6 +90,11 @@ class ExpenseApiTests(unittest.TestCase):
             "id": "PRJ-987654",
             "name": "Expense test project",
         }]), encoding="utf-8")
+        app.CUSTOMER_PROJECTS_FILE.write_text("[]", encoding="utf-8")
+        app.write_projects([{
+            "id": "PRJ-987654",
+            "name": "Expense test project",
+        }])
 
     def request(self, path, method="GET", payload=None, cookie=None):
         body = None if payload is None else json.dumps(payload).encode("utf-8")

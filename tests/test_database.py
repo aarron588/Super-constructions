@@ -165,5 +165,56 @@ class NeonAdminAccountTests(unittest.TestCase):
         self.assertTrue(app.verify_password(password, database["admin_users"][0]["password_hash"]))
 
 
+class CustomerProjectMigrationTests(unittest.TestCase):
+    def test_legacy_customers_and_projects_migrate_once_without_losing_assignments(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir)
+            projects_file = data_dir / "projects.json"
+            customers_file = data_dir / "customers.json"
+            customer_projects_file = data_dir / "customer_projects.json"
+            projects_file.write_text(json.dumps([
+                {"id": "PRJ-001", "name": "First project"},
+                {"id": "PRJ-002", "name": "Second project"},
+            ]), encoding="utf-8")
+            customers_file.write_text(json.dumps([
+                {
+                    "id": "CUS-001",
+                    "login_id": "CUS-001",
+                    "name": "Customer with projects",
+                    "password_hash": app.hash_password("customer-password"),
+                    "project_ids": ["PRJ-001", "PRJ-002"],
+                },
+                {
+                    "id": "CUS-002",
+                    "login_id": "CUS-002",
+                    "name": "Customer without a project",
+                    "password_hash": app.hash_password("another-password"),
+                    "project_ids": [],
+                },
+            ]), encoding="utf-8")
+
+            with patch.dict(os.environ, {"DATABASE_URL": ""}):
+                with patch.object(app, "PROJECTS_FILE", projects_file):
+                    with patch.object(app, "CUSTOMERS_FILE", customers_file):
+                        with patch.object(app, "CUSTOMER_PROJECTS_FILE", customer_projects_file):
+                            records = app.read_customer_project_records()
+                            migrated_customers = app.read_customers()
+                            migrated_projects = app.read_projects()
+                            reread_records = app.read_customer_project_records()
+
+            self.assertEqual(len(records), 3)
+            self.assertEqual(len(reread_records), 3)
+            self.assertEqual({project["id"] for project in migrated_projects}, {"PRJ-001", "PRJ-002"})
+            customer_with_projects = next(
+                item for item in migrated_customers if item["id"] == "CUS-001"
+            )
+            self.assertEqual(set(customer_with_projects["project_ids"]), {"PRJ-001", "PRJ-002"})
+            customer_without_project = next(
+                item for item in migrated_customers if item["id"] == "CUS-002"
+            )
+            self.assertEqual(customer_without_project["project_ids"], [])
+            self.assertTrue(customer_projects_file.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

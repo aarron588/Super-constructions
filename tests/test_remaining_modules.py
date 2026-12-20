@@ -21,6 +21,7 @@ class RemainingModuleApiTests(unittest.TestCase):
     FILE_NAMES = (
         "CUSTOMERS_FILE",
         "PROJECTS_FILE",
+        "CUSTOMER_PROJECTS_FILE",
         "INVOICES_FILE",
         "MATERIALS_FILE",
         "EXPENSES_FILE",
@@ -422,6 +423,59 @@ class RemainingModuleApiTests(unittest.TestCase):
         })
         self.assertEqual(status, 200)
         self.assertTrue(cookie.startswith("customer_session="))
+
+    def test_create_and_update_customer_project_as_one_record(self):
+        project = {
+            "name": "Combined project",
+            "location": "Test site",
+            "supervisor": "",
+            "start_date": "2026-01-01",
+            "expected_completion_date": "2026-12-31",
+            "budget": 100000,
+            "contract_amount": 150000,
+            "status": "Planning",
+            "progress": 0,
+        }
+        password = "combined-customer-password"
+        status, created = self.request("/api/customer-projects", "POST", {
+            "customer": {
+                "name": "Combined customer",
+                "phone": "555-0150",
+                "password": password,
+            },
+            "project": project,
+        })
+
+        self.assertEqual(status, 201)
+        self.assertEqual(created["record"]["id"], "CPR-003")
+        self.assertEqual(created["record"]["customer"]["id"], "CUS-001")
+        self.assertEqual(created["record"]["customer"]["login_id"], "CUS-001")
+        self.assertNotIn("password_hash", created["record"]["customer"])
+        self.assertEqual(created["record"]["project"]["id"], "PRJ-902")
+        self.assertEqual(created["initial_password"], password)
+        stored = next(
+            item for item in app.read_customer_project_records()
+            if item["id"] == "CPR-003"
+        )
+        self.assertNotIn("password", stored["customer"])
+        self.assertTrue(app.verify_password(password, stored["customer"]["password_hash"]))
+        self.assertEqual(
+            next(
+                item["id"] for item in self.request("/api/customer-projects")[1]
+                if item["project"] and item["project"]["id"] == "PRJ-902"
+            ),
+            "CPR-003",
+        )
+
+        project["name"] = "Updated combined project"
+        status, updated = self.request("/api/customer-projects/CPR-003", "PUT", {
+            "customer": {"name": "Updated combined customer", "phone": "555-0151"},
+            "project": project,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["record"]["customer"]["name"], "Updated combined customer")
+        self.assertEqual(updated["record"]["project"]["name"], "Updated combined project")
+        self.assertEqual(app.read_customers()[0]["project_ids"], ["PRJ-902"])
 
     def test_monthly_report_separates_material_purchases_from_usage(self):
         status, material = self.request("/api/materials", "POST", {

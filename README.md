@@ -23,14 +23,20 @@ the first visitor to complete setup can claim the account. Check setup status
 at `/admin-config-status`. Use a long, unique admin password.
 Set `COOKIE_SECURE=true` when serving the app over HTTPS behind a reverse proxy.
 
-Admins can open **Customers** in the workspace to assign projects and create
-customer accounts. Each account receives a generated customer ID used as its
-login ID. Admins can choose a password during creation or leave it blank for a
-generated password; the login ID and password are shown once after creation.
-Share these details directly with the customer.
+Admins can open **Customers & projects** in the workspace to manage a customer
+and their construction project as one record. Each customer account receives a
+generated customer ID used as its login ID. Admins can choose a password during
+creation or leave it blank for a generated password; the login ID and password
+are shown once after creation. Share these details directly with the customer.
 Resetting a password generates a new password and signs out that customer's
 active sessions. Customers sign in at `/customer-portal` and
 can only see the projects and work updates assigned to their account.
+
+On first access, existing customer accounts and projects are copied into the
+combined customer-project collection without changing their IDs, password
+hashes, or assignments. A customer assigned to multiple projects remains
+assigned to each project; legacy project-only and customer-only records are
+preserved.
 
 Sessions are held in memory and expire after 12 hours; customers and admins
 will need to sign in again after the app restarts.

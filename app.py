@@ -24,6 +24,7 @@ load_dotenv(ROOT / ".env")
 STATIC_DIR = ROOT / "static"
 CUSTOMERS_FILE = ROOT / "data" / "customers.json"
 PROJECTS_FILE = ROOT / "data" / "projects.json"
+CUSTOMER_PROJECTS_FILE = ROOT / "data" / "customer_projects.json"
 ESTIMATES_FILE = ROOT / "data" / "estimates.json"
 INVOICES_FILE = ROOT / "data" / "invoices.json"
 MATERIALS_FILE = ROOT / "data" / "materials.json"
@@ -322,24 +323,206 @@ def write_store(file_path, records):
     file_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
 
 
+def database_collection_exists(file_path):
+    database_url = get_database_url()
+    if not database_url:
+        return file_path.exists()
+    connection = connect_to_database(database_url)
+    try:
+        ensure_database_table(connection)
+        row = execute_database(
+            connection,
+            "SELECT collection FROM app_data WHERE collection = %s",
+            (file_path.stem,),
+            fetchone=True,
+        )
+        connection.commit()
+        return row is not None
+    finally:
+        connection.close()
+
+
+def new_customer_project_record(records, project=None, customer=None):
+    return {
+        "id": next_id(records, "CPR"),
+        "project": project,
+        "customer": customer,
+    }
+
+
+def read_customer_project_records():
+    if database_collection_exists(CUSTOMER_PROJECTS_FILE):
+        return read_store(CUSTOMER_PROJECTS_FILE)
+
+    legacy_projects = read_store(PROJECTS_FILE)
+    legacy_customers = read_store(CUSTOMERS_FILE)
+    projects_by_id = {
+        project.get("id"): dict(project)
+        for project in legacy_projects
+        if project.get("id")
+    }
+    customers = []
+    customers_by_project = {}
+
+    for customer in legacy_customers:
+        account = {
+            key: value for key, value in customer.items()
+            if key not in {"project_ids", "projects", "password", "initial_password"}
+        }
+        account.setdefault("active", True)
+        if not account.get("id"):
+            account["id"] = next_id(customers, "CUS")
+        account.setdefault("login_id", account["id"])
+        customers.append(account)
+
+        project_ids = set(customer.get("project_ids", []))
+        for old_project in customer.get("projects", []):
+            project_id = old_project.get("id")
+            if not project_id:
+                continue
+            project_ids.add(project_id)
+            projects_by_id.setdefault(project_id, dict(old_project))
+        for project_id in project_ids:
+            customers_by_project.setdefault(project_id, []).append(account)
+
+    records = []
+    assigned_customers = set()
+    for project in projects_by_id.values():
+        project.pop("customer_id", None)
+        project.pop("customer_name", None)
+        assigned = customers_by_project.get(project["id"], [])
+        if not assigned:
+            records.append(new_customer_project_record(records, project=project))
+            continue
+        for customer in assigned:
+            records.append(new_customer_project_record(
+                records,
+                project=project,
+                customer=customer,
+            ))
+            assigned_customers.add(customer["id"])
+
+    for customer in customers:
+        if customer["id"] not in assigned_customers:
+            records.append(new_customer_project_record(records, customer=customer))
+
+    write_store(CUSTOMER_PROJECTS_FILE, records)
+    return records
+
+
+def write_customer_project_records(records):
+    write_store(CUSTOMER_PROJECTS_FILE, records)
+
+
 def read_projects():
-    return read_store(PROJECTS_FILE)
+    projects = {}
+    for record in read_customer_project_records():
+        project = record.get("project")
+        if isinstance(project, dict) and project.get("id"):
+            projects[project["id"]] = project
+    return list(projects.values())
 
 
 def write_projects(projects):
-    standalone_projects = [
-        {key: value for key, value in project.items() if key not in {"customer_id", "customer_name"}}
-        for project in projects
-    ]
-    write_store(PROJECTS_FILE, standalone_projects)
+    projects_by_id = {project["id"]: project for project in projects}
+    records = read_customer_project_records()
+    updated_records = []
+    existing_project_ids = set()
+
+    for record in records:
+        existing_project = record.get("project")
+        if not existing_project:
+            updated_records.append(record)
+            continue
+        project_id = existing_project["id"]
+        if project_id in projects_by_id:
+            record["project"] = projects_by_id[project_id]
+            updated_records.append(record)
+            existing_project_ids.add(project_id)
+        elif record.get("customer"):
+            record["project"] = None
+            updated_records.append(record)
+
+    for project in projects:
+        if project["id"] not in existing_project_ids:
+            updated_records.append(new_customer_project_record(updated_records, project=project))
+            existing_project_ids.add(project["id"])
+    write_store(CUSTOMER_PROJECTS_FILE, updated_records)
 
 
 def read_customers():
-    return read_store(CUSTOMERS_FILE)
+    customers = {}
+    for record in read_customer_project_records():
+        customer = record.get("customer")
+        if not isinstance(customer, dict) or not customer.get("id"):
+            continue
+        account = customers.setdefault(customer["id"], {
+            **customer,
+            "project_ids": [],
+        })
+        project = record.get("project")
+        if isinstance(project, dict) and project.get("id") not in account["project_ids"]:
+            account["project_ids"].append(project["id"])
+    return list(customers.values())
 
 
 def write_customers(customers):
-    write_store(CUSTOMERS_FILE, customers)
+    accounts = {customer["id"]: customer for customer in customers}
+    records = read_customer_project_records()
+    projects_by_id = {
+        record["project"]["id"]: record["project"]
+        for record in records
+        if isinstance(record.get("project"), dict) and record["project"].get("id")
+    }
+    updated_records = []
+    attached = set()
+
+    for record in records:
+        old_customer = record.get("customer")
+        if not old_customer or old_customer.get("id") not in accounts:
+            updated_records.append(record)
+            continue
+        customer = accounts[old_customer["id"]]
+        project = record.get("project")
+        project_id = project.get("id") if isinstance(project, dict) else None
+        project_ids = set(customer.get("project_ids", []))
+        if project_id and project_id in project_ids:
+            record["customer"] = {
+                key: value for key, value in customer.items()
+                if key != "project_ids"
+            }
+            updated_records.append(record)
+            attached.add((customer["id"], project_id))
+        elif project is None and not project_ids:
+            record["customer"] = {
+                key: value for key, value in customer.items()
+                if key != "project_ids"
+            }
+            updated_records.append(record)
+            attached.add((customer["id"], None))
+        elif project:
+            record["customer"] = None
+            updated_records.append(record)
+
+    for customer in customers:
+        account = {
+            key: value for key, value in customer.items()
+            if key not in {"project_ids", "password", "initial_password"}
+        }
+        project_ids = list(dict.fromkeys(customer.get("project_ids", [])))
+        if not project_ids and (customer["id"], None) not in attached:
+            updated_records.append(new_customer_project_record(updated_records, customer=account))
+            attached.add((customer["id"], None))
+        for project_id in project_ids:
+            if project_id not in projects_by_id or (customer["id"], project_id) in attached:
+                continue
+            updated_records.append(new_customer_project_record(
+                updated_records,
+                project=projects_by_id[project_id],
+                customer=account,
+            ))
+            attached.add((customer["id"], project_id))
+    write_store(CUSTOMER_PROJECTS_FILE, updated_records)
 
 
 def hash_password(password, salt=None):
@@ -397,23 +580,17 @@ def public_customer(customer):
     return result
 
 
+def public_customer_project(record):
+    customer = record.get("customer")
+    return {
+        "id": record["id"],
+        "customer": public_customer(customer) if isinstance(customer, dict) else None,
+        "project": record.get("project"),
+    }
+
+
 def next_customer_id():
     return next_id(read_customers(), "CUS")
-
-
-def migrate_projects_to_standalone():
-    projects = read_projects()
-    if not PROJECTS_FILE.exists() and CUSTOMERS_FILE.exists():
-        content = CUSTOMERS_FILE.read_text(encoding="utf-8")
-        customers = json.loads(content) if content.strip() else []
-        for customer in customers:
-            for project in customer.get("projects", []):
-                projects.append(project)
-    if not PROJECTS_FILE.exists() and projects:
-        write_projects(projects)
-
-
-migrate_projects_to_standalone()
 
 
 def parse_json_request(handler):
@@ -1467,6 +1644,31 @@ def build_dashboard_data():
     return {"metrics": metrics, "projects": dashboard_projects, "activities": activities}
 
 
+def project_has_linked_activity(project_id):
+    return (
+        any(estimate.get("project_id") == project_id for estimate in read_estimates())
+        or any(invoice.get("project_id") == project_id for invoice in read_invoices())
+        or any(expense.get("project_id") == project_id for expense in read_expenses())
+        or any(entry.get("project_id") == project_id for entry in read_progress())
+        or any(
+            bill.get("project_id") == project_id
+            for supplier in read_suppliers()
+            for bill in supplier.get("bills", [])
+        )
+        or any(
+            entry.get("project_id") == project_id
+            for employee in read_employees()
+            for entry in employee.get("attendance", [])
+        )
+        or any(payment.get("project_id") == project_id for payment in read_payments())
+        or any(
+            movement.get("project_id") == project_id
+            for material in read_materials()
+            for movement in material.get("movements", [])
+        )
+    )
+
+
 def create_session(role, customer_id=None):
     token = secrets.token_urlsafe(32)
     with _sessions_lock:
@@ -1760,6 +1962,12 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         if path == "/api/customers":
             self.send_json([public_customer(customer) for customer in read_customers()])
             return
+        if path == "/api/customer-projects":
+            self.send_json([
+                public_customer_project(record)
+                for record in read_customer_project_records()
+            ])
+            return
         if path == "/api/projects":
             self.send_json(read_projects())
             return
@@ -1793,6 +2001,11 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                 self.send_json(build_reports(month))
             except ValueError as error:
                 self.send_json({"error": str(error)}, 400)
+            return
+        if path in {"/customers", "/customers.html"}:
+            self.send_response(302)
+            self.send_header("Location", "/projects")
+            self.end_headers()
             return
         if path == "/":
             if not self.has_admin_session():
@@ -1862,6 +2075,11 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                 self.send_header("Location", "/admin-login")
                 self.end_headers()
                 return
+        if path in {"/customers", "/customers.html"}:
+            self.send_response(302)
+            self.send_header("Location", "/projects")
+            self.end_headers()
+            return
         if path == "/":
             self.path = "/index.html"
         elif path == "/admin-login":
@@ -1917,6 +2135,44 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
             self.handle_logout("customer")
             return
         if not self.require_admin_api():
+            return
+        if path == "/api/customer-projects":
+            try:
+                payload = parse_json_request(self)
+                if not isinstance(payload, dict) or set(payload) != {"customer", "project"}:
+                    raise ValueError("Provide customer and project details")
+                customer_data = payload["customer"]
+                project = payload["project"]
+                if not isinstance(customer_data, dict) or set(customer_data) - {"name", "phone", "password"}:
+                    raise ValueError("Customer details include unsupported fields")
+                customer_data["project_ids"] = []
+                validate_customer(customer_data)
+                validate_project(project)
+                password = customer_data.pop("password", None) or secrets.token_urlsafe(12)
+                customer_data.pop("project_ids", None)
+                customer_data.update({
+                    "id": next_customer_id(),
+                    "login_id": "",
+                    "password_hash": hash_password(password),
+                    "active": True,
+                    "created_at": date.today().isoformat(),
+                })
+                customer_data["login_id"] = customer_data["id"]
+                project["id"] = next_project_id()
+                records = read_customer_project_records()
+                record = new_customer_project_record(
+                    records,
+                    project=project,
+                    customer=customer_data,
+                )
+                records.append(record)
+                write_customer_project_records(records)
+                self.send_json({
+                    "record": public_customer_project(record),
+                    "initial_password": password,
+                }, 201)
+            except (json.JSONDecodeError, ValueError) as error:
+                self.send_json({"error": str(error) or "Invalid customer project details"}, 400)
             return
         customer_reset_match = re.fullmatch(r"/api/customers/(CUS-\d+)/reset-password", path)
         if customer_reset_match:
@@ -2253,6 +2509,90 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self.require_admin_api():
             return
+        customer_project_match = re.fullmatch(r"/api/customer-projects/(CPR-\d+)", path)
+        if customer_project_match:
+            record_id = customer_project_match.group(1)
+            try:
+                updates = parse_json_request(self)
+                if (
+                    not isinstance(updates, dict)
+                    or set(updates) != {"customer", "project"}
+                    or not isinstance(updates["customer"], dict)
+                ):
+                    raise ValueError("Provide customer and project details")
+                customer_updates = updates["customer"]
+                if set(customer_updates) - {"name", "phone", "password"}:
+                    raise ValueError("Customer details include unsupported fields")
+                records = read_customer_project_records()
+                record = next((item for item in records if item["id"] == record_id), None)
+                if not record:
+                    self.send_json({"error": "Customer project not found"}, 404)
+                    return
+
+                project = updates["project"]
+                validate_project(project)
+                old_project = record.get("project")
+                old_project_id = old_project.get("id") if isinstance(old_project, dict) else None
+                project_id = old_project_id or next_project_id()
+                project["id"] = project_id
+                if old_project_id:
+                    for item in records:
+                        existing_project = item.get("project")
+                        if isinstance(existing_project, dict) and existing_project.get("id") == old_project_id:
+                            item["project"] = project
+                record["project"] = project
+
+                old_customer = record.get("customer")
+                customer_name = str(customer_updates.get("name", "")).strip()
+                if old_customer:
+                    if "password" in customer_updates:
+                        raise ValueError("Use the reset-password action to change an existing customer password")
+                    account_updates = {
+                        "name": customer_updates.get("name", old_customer.get("name", "")),
+                        "phone": customer_updates.get("phone", old_customer.get("phone", "")),
+                        "project_ids": [],
+                    }
+                    validate_customer(account_updates)
+                    updated_customer = {
+                        **old_customer,
+                        "name": account_updates["name"],
+                        "phone": account_updates["phone"],
+                    }
+                    for item in records:
+                        existing_customer = item.get("customer")
+                        if existing_customer and existing_customer.get("id") == old_customer["id"]:
+                            item["customer"] = updated_customer
+                elif customer_name:
+                    account_updates = {
+                        "name": customer_name,
+                        "phone": customer_updates.get("phone", ""),
+                        "project_ids": [],
+                    }
+                    if "password" in customer_updates:
+                        account_updates["password"] = customer_updates["password"]
+                    validate_customer(account_updates)
+                    password = account_updates.pop("password", None) or secrets.token_urlsafe(12)
+                    account_updates.pop("project_ids", None)
+                    account_updates.update({
+                        "id": next_customer_id(),
+                        "login_id": "",
+                        "password_hash": hash_password(password),
+                        "active": True,
+                        "created_at": date.today().isoformat(),
+                    })
+                    account_updates["login_id"] = account_updates["id"]
+                    record["customer"] = account_updates
+                elif customer_updates.get("password"):
+                    raise ValueError("Enter a customer name to create an account")
+
+                write_customer_project_records(records)
+                result = {"record": public_customer_project(record)}
+                if not old_customer and record.get("customer"):
+                    result["initial_password"] = password
+                self.send_json(result)
+            except (json.JSONDecodeError, ValueError) as error:
+                self.send_json({"error": str(error) or "Invalid customer project details"}, 400)
+            return
         customer_match = re.fullmatch(r"/api/customers/(CUS-\d+)", path)
         if customer_match:
             customer_id = customer_match.group(1)
@@ -2470,6 +2810,39 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self.require_admin_api():
             return
+        customer_project_match = re.fullmatch(r"/api/customer-projects/(CPR-\d+)", path)
+        if customer_project_match:
+            record_id = customer_project_match.group(1)
+            records = read_customer_project_records()
+            record = next((item for item in records if item["id"] == record_id), None)
+            if not record:
+                self.send_json({"error": "Customer project not found"}, 404)
+                return
+            project = record.get("project")
+            customer = record.get("customer")
+            project_id = project.get("id") if isinstance(project, dict) else None
+            if project_id and project_has_linked_activity(project_id):
+                self.send_json({
+                    "error": "This project has expenses, invoices, or other linked financial or work history and cannot be deleted."
+                }, 409)
+                return
+
+            other_customer_records = (
+                customer and any(
+                    item["id"] != record_id
+                    and item.get("customer", {}).get("id") == customer.get("id")
+                    for item in records
+                )
+            )
+            if customer and project_id and not other_customer_records:
+                record["project"] = None
+            else:
+                records.remove(record)
+            write_customer_project_records(records)
+            if customer and not other_customer_records and not project_id:
+                remove_customer_sessions(customer["id"])
+            self.send_json({"deleted": record_id})
+            return
         estimate_match = re.fullmatch(r"/api/estimates/(EST-\d+)", path)
         if estimate_match:
             estimate_id = estimate_match.group(1)
@@ -2566,26 +2939,7 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         project_match = re.fullmatch(r"/api/projects/(PRJ-\d+)", path)
         if project_match:
             project_id = project_match.group(1)
-            if (any(estimate.get("project_id") == project_id for estimate in read_estimates())
-                    or any(invoice.get("project_id") == project_id for invoice in read_invoices())
-                    or any(expense.get("project_id") == project_id for expense in read_expenses())
-                    or any(entry.get("project_id") == project_id for entry in read_progress())
-                    or any(
-                        bill.get("project_id") == project_id
-                        for supplier in read_suppliers()
-                        for bill in supplier.get("bills", [])
-                    )
-                    or any(
-                        entry.get("project_id") == project_id
-                        for employee in read_employees()
-                        for entry in employee.get("attendance", [])
-                    )
-                    or any(payment.get("project_id") == project_id for payment in read_payments())
-                    or any(
-                        movement.get("project_id") == project_id
-                        for material in read_materials()
-                        for movement in material.get("movements", [])
-                    )):
+            if project_has_linked_activity(project_id):
                 self.send_json({"error": "This project has expenses, invoices, or other linked financial or work history and cannot be deleted."}, 409)
                 return
             if any(project_id in customer.get("project_ids", []) for customer in read_customers()):

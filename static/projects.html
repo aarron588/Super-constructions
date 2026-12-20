@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
-  <title>Projects | Super Construction</title>
+  <title>Customers &amp; projects | Super Construction</title>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/projects.js?v=20261124-2145" defer></script>
+  <script src="/projects.js?v=20260322-1" defer></script>
   <script src="/ui.js" defer></script>
 </head>
 <body>
@@ -20,8 +20,7 @@
       <nav class="navigation" aria-label="Main navigation">
         <a class="nav-link" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg><span>Dashboard</span></a>
         <div class="nav-section-label">MANAGEMENT</div>
-        <a class="nav-link active" href="/projects" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V8l9-5 9 5v12h-6v-7H9v7H3Z"/><path d="M3 9h18M7 9v4m10-4v4"/></svg><span>Projects</span></a>
-        <a class="nav-link" href="/customers"><span>♙</span><span>Customers</span></a>
+        <a class="nav-link active" href="/projects" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V8l9-5 9 5v12h-6v-7H9v7H3Z"/><path d="M3 9h18M7 9v4m10-4v4"/></svg><span>Customers &amp; projects</span></a>
         <a class="nav-link" href="/billing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7V5a2 2 0 0 1 2-2Z"/><path d="M14 3v6h5M9 13h6m-6 4h6"/></svg><span>Estimates &amp; billing</span></a>
         <a class="nav-link" href="/materials"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg><span>Materials &amp; stock</span></a>
         <a class="nav-link" href="/expenses"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-13 5h4"/></svg><span>Expenses</span></a>
@@ -40,14 +39,21 @@
     <main class="main-content">
       <header class="topbar">
         <button class="mobile-menu" id="menu-button" aria-label="Open navigation" aria-expanded="false">☰</button>
-        <div class="breadcrumbs">Workspace <span>/</span> <strong>Projects</strong></div>
-        <div class="topbar-actions"><div class="demo-badge"><span></span> LOCAL DATA</div><button class="icon-button notification-button" aria-label="Notifications" type="button"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg><i></i></button><div class="top-avatar">AD</div></div>
+        <div class="breadcrumbs">Workspace <span>/</span> <strong>Customers &amp; projects</strong></div>
+        <div class="topbar-actions"><div class="demo-badge"><span></span> PROJECT REGISTER</div><button class="icon-button notification-button" aria-label="Notifications" type="button"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg><i></i></button><div class="top-avatar">AD</div></div>
       </header>
 
       <div class="page-content">
         <section class="welcome-row customer-heading">
-          <div><p class="eyebrow">PROJECT REGISTER</p><h1>Projects</h1><p class="welcome-subtitle">Create and track construction projects in one place.</p></div>
-          <button class="primary-button" id="add-project" type="button"><span>＋</span> Add project</button>
+          <div><p class="eyebrow">CUSTOMER PROJECTS</p><h1>Customers &amp; projects</h1><p class="welcome-subtitle">Manage each customer and their construction project together.</p></div>
+          <button class="primary-button" id="add-project" type="button"><span>＋</span> Add customer &amp; project</button>
+        </section>
+
+        <section class="credential-notice" id="credential-notice" hidden aria-live="polite">
+          <div><p class="eyebrow">SHARE THESE DETAILS SECURELY</p><h2>Customer access is ready</h2><p>The password is shown only once. Share it directly with the customer.</p></div>
+          <div class="credential-values"><div><span>Customer ID / Login ID</span><strong id="issued-login-id"></strong></div><div><span>Password</span><strong id="issued-password"></strong></div></div>
+          <button class="secondary-button" id="copy-credentials" type="button">Copy details</button>
+          <button class="credential-dismiss" id="dismiss-credentials" type="button" aria-label="Dismiss credentials">×</button>
         </section>
 
         <section class="project-summary" aria-label="Project overview">
@@ -59,13 +65,13 @@
 
         <section class="panel customer-panel">
           <div class="customer-toolbar">
-            <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="project-search" type="search" placeholder="Search project, location or supervisor"></label>
+            <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="project-search" type="search" placeholder="Search customer, project, location or ID"></label>
             <select id="project-status-filter" aria-label="Filter projects by status"><option value="All">All statuses</option><option>Planning</option><option>In progress</option><option>On hold</option><option>Completed</option></select>
           </div>
           <div class="customer-table-wrap">
             <table class="customer-table project-table">
-              <thead><tr><th>Project</th><th>Location</th><th>Schedule</th><th>Contract / budget</th><th>Progress</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
-              <tbody id="project-rows"><tr><td colspan="7" class="table-loading">Loading projects…</td></tr></tbody>
+              <thead><tr><th>Customer</th><th>Customer ID</th><th>Project</th><th>Location</th><th>Schedule</th><th>Contract / budget</th><th>Progress</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="project-rows"><tr><td colspan="9" class="table-loading">Loading customer projects…</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -75,22 +81,25 @@
 
   <div class="modal-backdrop" id="project-modal" aria-hidden="true">
     <div class="modal project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
-      <div class="modal-heading"><div><p class="eyebrow">PROJECT DETAILS</p><h2 id="project-modal-title">Add project</h2></div><button class="modal-close" id="project-modal-close" type="button" aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">CUSTOMER PROJECT</p><h2 id="project-modal-title">Add customer &amp; project</h2></div><button class="modal-close" id="project-modal-close" type="button" aria-label="Close">×</button></div>
       <form id="project-form">
-        <input type="hidden" id="project-id">
+        <input type="hidden" id="project-record-id">
         <div class="form-grid">
+          <label>Customer name *<input id="project-customer-name" required maxlength="120" placeholder="Customer or company name"></label>
+          <label>Phone number<input id="project-customer-phone" maxlength="40" type="tel" placeholder="Optional contact number"></label>
+          <label class="form-full" id="project-customer-password-field">Password (optional)<input id="project-customer-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" placeholder="Leave blank to generate one"><small class="field-help">Choose at least 12 characters, or leave blank for a generated password.</small></label>
           <label>Project name *<input id="project-name" required placeholder="e.g. Sharma Residence"></label>
           <label>Project location *<input id="project-location" required placeholder="Area, city"></label>
           <label>Assigned supervisor<input id="project-supervisor" placeholder="Supervisor name"></label>
           <label>Start date *<input id="project-start-date" type="date" required></label>
-          <label>Expected completion *<input id="project-end-date" type="date" required></label>
+          <label>Expected completion *<input id="project-completion-date" type="date" required></label>
           <label>Project budget (₹)<input id="project-budget" type="number" min="0" step="1000" value="0"></label>
           <label>Contract amount (₹)<input id="project-contract" type="number" min="0" step="1000" value="0"></label>
           <label>Status<select id="project-status"><option>Planning</option><option>In progress</option><option>On hold</option><option>Completed</option></select></label>
           <label>Progress (%)<input id="project-progress" type="number" min="0" max="100" step="1" value="0"></label>
         </div>
         <p class="form-error" id="project-form-error" role="alert"></p>
-        <div class="modal-actions"><button class="secondary-button" id="project-cancel" type="button">Cancel</button><button class="primary-button" type="submit">Save project</button></div>
+        <div class="modal-actions"><button class="secondary-button" id="project-cancel" type="button">Cancel</button><button class="primary-button" type="submit">Save customer &amp; project</button></div>
       </form>
     </div>
   </div>
