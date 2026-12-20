@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f2">
+  <title>Project updates | Super Construction</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/customer-portal.js" defer></script>
+</head>
+<body class="auth-page">
+  <main class="auth-card customer-portal-card">
+    <a class="brand auth-brand" href="/customer-portal" aria-label="Super Construction">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 26V13l11-8 11 8v13h-7v-8h-8v8H5Z"/></svg></span>
+      <span class="brand-name">SUPER<span>CONSTRUCTION</span></span>
+    </a>
+    <section id="customer-login">
+      <p class="eyebrow">CUSTOMER PROJECT PORTAL</p>
+      <h1>See your project updates</h1>
+      <p class="welcome-subtitle">Sign in with the login ID and password provided by your administrator.</p>
+      <form id="customer-login-form">
+        <label>Customer login ID<input id="customer-login-id" name="login_id" autocomplete="username" required></label>
+        <label>Password<input id="customer-password" name="password" type="password" autocomplete="current-password" required></label>
+        <p class="auth-error" id="customer-login-error" role="alert"></p>
+        <button class="primary-button auth-submit" type="submit">Sign in</button>
+      </form>
+      <a class="auth-secondary-link" href="/admin-login">Admin sign in →</a>
+    </section>
+    <section id="customer-updates" hidden>
+      <header class="portal-header">
+        <div><p class="eyebrow">CUSTOMER PROJECT PORTAL</p><h1 id="portal-greeting">Your projects</h1><p class="welcome-subtitle">The latest progress shared by your construction team.</p></div>
+        <div class="portal-actions"><button class="secondary-button" id="portal-refresh" type="button">Refresh updates</button><button class="secondary-button" id="customer-logout" type="button">Sign out</button></div>
+      </header>
+      <p class="portal-error" id="portal-error" role="status"></p>
+      <div class="portal-projects" id="portal-projects"></div>
+      <section class="panel portal-updates-panel">
+        <div class="panel-heading"><div><h2>Recent work updates</h2><p>Updates for the projects assigned to your account</p></div><span class="live-indicator"><i></i> Updated data</span></div>
+        <div class="portal-updates" id="portal-updates"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

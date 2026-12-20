@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f2">
+  <title>Admin sign in | Super Construction</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/admin-login.js" defer></script>
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <a class="brand auth-brand" href="/" aria-label="Super Construction">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 26V13l11-8 11 8v13h-7v-8h-8v8H5Z"/></svg></span>
+      <span class="brand-name">SUPER<span>CONSTRUCTION</span></span>
+    </a>
+    <p class="eyebrow">ADMIN WORKSPACE</p>
+    <h1>Welcome back</h1>
+    <p class="welcome-subtitle">Sign in to manage projects, customers, and site updates.</p>
+    <form id="admin-login-form">
+      <label>Admin login ID<input id="admin-login-id" name="login_id" autocomplete="username" required></label>
+      <label>Password<input id="admin-password" name="password" type="password" autocomplete="current-password" required></label>
+      <p class="auth-error" id="admin-login-error" role="alert"></p>
+      <button class="primary-button auth-submit" type="submit">Sign in</button>
+    </form>
+    <a class="auth-secondary-link" href="/customer-portal">Customer project updates →</a>
+  </main>
+</body>
+</html>

@@ -1,13 +1,19 @@
+import base64
+import hashlib
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import ssl
+import time
 from datetime import date, timedelta
 from functools import wraps
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
-from threading import local
+from threading import Lock, local
 from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
@@ -26,6 +32,9 @@ SUPPLIERS_FILE = ROOT / "data" / "suppliers.json"
 EMPLOYEES_FILE = ROOT / "data" / "employees.json"
 PROGRESS_FILE = ROOT / "data" / "progress.json"
 PAYMENTS_FILE = ROOT / "data" / "payments.json"
+SESSION_COOKIE_MAX_AGE = 12 * 60 * 60
+_sessions = {}
+_sessions_lock = Lock()
 PROJECTS_FILE.parent.mkdir(exist_ok=True)
 _store_read_state = local()
 
@@ -242,6 +251,68 @@ def write_projects(projects):
     write_store(PROJECTS_FILE, standalone_projects)
 
 
+def read_customers():
+    return read_store(CUSTOMERS_FILE)
+
+
+def write_customers(customers):
+    write_store(CUSTOMERS_FILE, customers)
+
+
+def hash_customer_password(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
+    return "pbkdf2_sha256${}${}".format(
+        base64.urlsafe_b64encode(salt).decode("ascii"),
+        base64.urlsafe_b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_customer_password(password, stored_hash):
+    try:
+        algorithm, encoded_salt, encoded_digest = stored_hash.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return False
+        salt = base64.urlsafe_b64decode(encoded_salt.encode("ascii"))
+        expected = base64.urlsafe_b64decode(encoded_digest.encode("ascii"))
+    except (AttributeError, ValueError):
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
+    return hmac.compare_digest(actual, expected)
+
+
+def validate_customer(customer):
+    if not isinstance(customer, dict):
+        raise ValueError("Customer details must be an object")
+    name = str(customer.get("name", "")).strip()
+    phone = str(customer.get("phone", "")).strip()
+    project_ids = customer.get("project_ids", [])
+    if not name or len(name) > 120:
+        raise ValueError("Enter a customer name of 1 to 120 characters")
+    if len(phone) > 40:
+        raise ValueError("Phone number must be 40 characters or fewer")
+    if not isinstance(project_ids, list) or len(project_ids) > 100:
+        raise ValueError("Choose valid projects for this customer")
+    project_ids = list(dict.fromkeys(str(project_id).strip() for project_id in project_ids))
+    available_ids = {project.get("id") for project in read_projects()}
+    if any(not project_id or project_id not in available_ids for project_id in project_ids):
+        raise ValueError("Select existing projects for this customer")
+    customer.update({"name": name, "phone": phone, "project_ids": project_ids})
+
+
+def public_customer(customer):
+    result = {
+        key: value for key, value in customer.items()
+        if key not in {"password_hash", "initial_password"}
+    }
+    result.setdefault("active", True)
+    return result
+
+
+def next_customer_id():
+    return next_id(read_customers(), "CUS")
+
+
 def migrate_projects_to_standalone():
     projects = read_projects()
     if not PROJECTS_FILE.exists() and CUSTOMERS_FILE.exists():
@@ -250,7 +321,8 @@ def migrate_projects_to_standalone():
         for customer in customers:
             for project in customer.get("projects", []):
                 projects.append(project)
-    write_projects(projects)
+    if not PROJECTS_FILE.exists() and projects:
+        write_projects(projects)
 
 
 migrate_projects_to_standalone()
@@ -1307,6 +1379,50 @@ def build_dashboard_data():
     return {"metrics": metrics, "projects": dashboard_projects, "activities": activities}
 
 
+def create_session(role, customer_id=None):
+    token = secrets.token_urlsafe(32)
+    with _sessions_lock:
+        expired = [key for key, session in _sessions.items() if session["expires_at"] <= time.time()]
+        for key in expired:
+            del _sessions[key]
+        _sessions[token] = {
+            "role": role,
+            "customer_id": customer_id,
+            "expires_at": time.time() + SESSION_COOKIE_MAX_AGE,
+        }
+    return token
+
+
+def get_session(handler, role):
+    cookie = SimpleCookie()
+    try:
+        cookie.load(handler.headers.get("Cookie", ""))
+    except CookieError:
+        return None
+    cookie_name = "customer_session" if role == "customer" else "admin_session"
+    morsel = cookie.get(cookie_name)
+    if morsel is None:
+        return None
+    with _sessions_lock:
+        session = _sessions.get(morsel.value)
+        if not session or session["role"] != role:
+            return None
+        if session["expires_at"] <= time.time():
+            del _sessions[morsel.value]
+            return None
+        return dict(session)
+
+
+def remove_customer_sessions(customer_id):
+    with _sessions_lock:
+        expired = [
+            token for token, session in _sessions.items()
+            if session.get("role") == "customer" and session.get("customer_id") == customer_id
+        ]
+        for token in expired:
+            del _sessions[token]
+
+
 class ConstructionHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC_DIR), **kwargs)
@@ -1315,19 +1431,201 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def send_json(self, payload, status=200):
+    def send_json(self, payload, status=200, headers=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def set_session_cookie(self, role, token=None):
+        cookie_name = "customer_session" if role == "customer" else "admin_session"
+        value = token or ""
+        cookie = "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}".format(
+            cookie_name, value, SESSION_COOKIE_MAX_AGE if token else 0
+        )
+        if self.headers.get("X-Forwarded-Proto", "").casefold() == "https" or os.environ.get(
+            "COOKIE_SECURE", ""
+        ).casefold() in {"1", "true", "yes"}:
+            cookie += "; Secure"
+        return cookie
+
+    def has_admin_session(self):
+        return get_session(self, "admin") is not None
+
+    def require_admin_api(self):
+        if self.has_admin_session():
+            return True
+        self.send_json({"error": "Admin sign-in is required"}, 401)
+        return False
+
+    def require_customer_api(self):
+        session = get_session(self, "customer")
+        if session:
+            return session
+        self.send_json({"error": "Customer sign-in is required"}, 401)
+        return None
+
+    def handle_admin_login(self):
+        try:
+            credentials = parse_json_request(self)
+            if not isinstance(credentials, dict) or set(credentials) != {"login_id", "password"}:
+                raise ValueError("Provide a login ID and password")
+            login_id = credentials["login_id"]
+            password = credentials["password"]
+            if (
+                not isinstance(login_id, str) or not login_id.strip() or len(login_id) > 120
+                or not isinstance(password, str) or not password or len(password) > 1024
+            ):
+                raise ValueError("Provide a login ID of up to 120 characters and a password of up to 1024 characters")
+        except (json.JSONDecodeError, ValueError) as error:
+            self.send_json({"error": str(error) or "Invalid sign-in details"}, 400)
+            return
+
+        configured_login = os.environ.get("ADMIN_LOGIN_ID", "")
+        configured_password = os.environ.get("ADMIN_PASSWORD", "")
+        if not configured_login or not configured_password:
+            self.send_json({
+                "error": "Admin sign-in is not configured. Set ADMIN_LOGIN_ID and ADMIN_PASSWORD."
+            }, 503)
+            return
+        login_matches = hmac.compare_digest(
+            login_id.strip().encode("utf-8"), configured_login.encode("utf-8")
+        )
+        password_matches = hmac.compare_digest(
+            password.encode("utf-8"), configured_password.encode("utf-8")
+        )
+        if not login_matches or not password_matches:
+            self.send_json({"error": "Login ID or password is incorrect"}, 401)
+            return
+        token = create_session("admin")
+        self.send_json(
+            {"authenticated": True},
+            headers={"Set-Cookie": self.set_session_cookie("admin", token)},
+        )
+
+    def handle_customer_login(self):
+        try:
+            credentials = parse_json_request(self)
+            if not isinstance(credentials, dict) or set(credentials) != {"login_id", "password"}:
+                raise ValueError("Provide a login ID and password")
+            login_id = credentials["login_id"]
+            password = credentials["password"]
+            if (
+                not isinstance(login_id, str) or not login_id.strip() or len(login_id) > 120
+                or not isinstance(password, str) or not password or len(password) > 1024
+            ):
+                raise ValueError("Provide a login ID of up to 120 characters and a password of up to 1024 characters")
+            login_id = login_id.strip()
+        except (json.JSONDecodeError, ValueError) as error:
+            self.send_json({"error": str(error) or "Invalid sign-in details"}, 400)
+            return
+        customer = next(
+            (item for item in read_customers() if str(item.get("login_id", "")).casefold() == login_id.casefold()),
+            None,
+        )
+        stored_hash = customer.get("password_hash", "") if customer else hash_customer_password(
+            "invalid-password", b"\0" * 16
+        )
+        valid_password = verify_customer_password(password, stored_hash)
+        if not customer or not customer.get("active", True) or not valid_password:
+            self.send_json({"error": "Login ID or password is incorrect"}, 401)
+            return
+        token = create_session("customer", customer["id"])
+        self.send_json(
+            {"authenticated": True, "customer": {"id": customer["id"], "name": customer["name"]}},
+            headers={"Set-Cookie": self.set_session_cookie("customer", token)},
+        )
+
+    def handle_logout(self, role):
+        session = get_session(self, role)
+        if session:
+            cookie = SimpleCookie()
+            try:
+                cookie.load(self.headers.get("Cookie", ""))
+            except CookieError:
+                cookie = SimpleCookie()
+            cookie_name = "customer_session" if role == "customer" else "admin_session"
+            if cookie.get(cookie_name):
+                with _sessions_lock:
+                    _sessions.pop(cookie[cookie_name].value, None)
+        self.send_json(
+            {"authenticated": False},
+            headers={"Set-Cookie": self.set_session_cookie(role)},
+        )
+
+    def customer_updates(self, session):
+        customer = next(
+            (item for item in read_customers() if item.get("id") == session["customer_id"]),
+            None,
+        )
+        if not customer or not customer.get("active", True):
+            self.send_json({"error": "Customer account is unavailable"}, 401)
+            return
+        project_ids = set(customer.get("project_ids", []))
+        projects = [
+            {
+                key: project.get(key)
+                for key in ("id", "name", "location", "start_date", "expected_completion_date", "status", "progress")
+            }
+            for project in read_projects()
+            if project.get("id") in project_ids
+        ]
+        updates = [
+            {
+                key: entry.get(key)
+                for key in ("id", "project_id", "project_name", "date", "progress", "summary", "completed_tasks", "pending_tasks")
+            }
+            for entry in read_progress()
+            if entry.get("project_id") in project_ids
+        ]
+        updates.sort(key=lambda entry: (entry.get("date", ""), entry.get("id", "")), reverse=True)
+        self.send_json({
+            "customer": {"id": customer["id"], "name": customer["name"], "login_id": customer["login_id"]},
+            "projects": projects,
+            "updates": updates,
+        })
 
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        if path == "/api/admin/session":
+            self.send_json({"authenticated": self.has_admin_session()})
+            return
+        if path == "/api/customer/session":
+            session = get_session(self, "customer")
+            self.send_json({"authenticated": session is not None})
+            return
+        if path == "/api/customer/updates":
+            session = self.require_customer_api()
+            if session:
+                self.customer_updates(session)
+            return
+        if path.startswith("/api/") and not self.require_admin_api():
+            return
+        if path.endswith(".html") and path not in {"/admin-login.html", "/customer-portal.html"}:
+            if not self.has_admin_session():
+                self.send_response(302)
+                self.send_header("Location", "/admin-login")
+                self.end_headers()
+                return
+        if path in {
+            "/", "/customers", "/projects", "/billing", "/materials", "/expenses",
+            "/suppliers", "/employees", "/progress", "/payments", "/reports",
+            "/estimates", "/invoices",
+        } and not self.has_admin_session():
+            self.send_response(302)
+            self.send_header("Location", "/admin-login")
+            self.end_headers()
+            return
         if path == "/api/dashboard":
             self.send_json(build_dashboard_data())
+            return
+        if path == "/api/customers":
+            self.send_json([public_customer(customer) for customer in read_customers()])
             return
         if path == "/api/projects":
             self.send_json(read_projects())
@@ -1364,12 +1662,18 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                 self.send_json({"error": str(error)}, 400)
             return
         if path == "/":
+            if not self.has_admin_session():
+                self.send_response(302)
+                self.send_header("Location", "/admin-login")
+                self.end_headers()
+                return
             self.path = "/index.html"
+        elif path == "/admin-login":
+            self.path = "/admin-login.html"
+        elif path == "/customer-portal":
+            self.path = "/customer-portal.html"
         elif path == "/customers":
-            self.send_response(302)
-            self.send_header("Location", "/projects")
-            self.end_headers()
-            return
+            self.path = "/customers.html"
         elif path == "/projects":
             self.path = "/projects.html"
         elif path == "/billing":
@@ -1397,13 +1701,24 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         path = urlparse(self.path).path
+        if path not in {"/admin-login", "/admin-login.html", "/customer-portal", "/customer-portal.html"}:
+            if (path == "/" or path.endswith(".html") or path in {
+                "/customers", "/projects", "/billing", "/materials", "/expenses",
+                "/suppliers", "/employees", "/progress", "/payments", "/reports",
+                "/estimates", "/invoices",
+            }) and not self.has_admin_session():
+                self.send_response(302)
+                self.send_header("Location", "/admin-login")
+                self.end_headers()
+                return
         if path == "/":
             self.path = "/index.html"
+        elif path == "/admin-login":
+            self.path = "/admin-login.html"
+        elif path == "/customer-portal":
+            self.path = "/customer-portal.html"
         elif path == "/customers":
-            self.send_response(302)
-            self.send_header("Location", "/projects")
-            self.end_headers()
-            return
+            self.path = "/customers.html"
         elif path == "/projects":
             self.path = "/projects.html"
         elif path == "/billing":
@@ -1431,6 +1746,58 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/admin/login":
+            self.handle_admin_login()
+            return
+        if path == "/api/admin/logout":
+            self.handle_logout("admin")
+            return
+        if path == "/api/customer/login":
+            self.handle_customer_login()
+            return
+        if path == "/api/customer/logout":
+            self.handle_logout("customer")
+            return
+        if not self.require_admin_api():
+            return
+        customer_reset_match = re.fullmatch(r"/api/customers/(CUS-\d+)/reset-password", path)
+        if customer_reset_match:
+            customer_id = customer_reset_match.group(1)
+            customers = read_customers()
+            customer = next((item for item in customers if item.get("id") == customer_id), None)
+            if not customer:
+                self.send_json({"error": "Customer not found"}, 404)
+                return
+            password = secrets.token_urlsafe(12)
+            customer["password_hash"] = hash_customer_password(password)
+            write_customers(customers)
+            remove_customer_sessions(customer_id)
+            self.send_json({"login_id": customer["login_id"], "initial_password": password})
+            return
+        if path == "/api/customers":
+            try:
+                customer = parse_json_request(self)
+                allowed_fields = {"name", "phone", "project_ids"}
+                if not isinstance(customer, dict) or set(customer) - allowed_fields:
+                    raise ValueError("Customer details include unsupported fields")
+                validate_customer(customer)
+                customer_id = next_customer_id()
+                password = secrets.token_urlsafe(12)
+                customer.update({
+                    "id": customer_id,
+                    "login_id": customer_id,
+                    "password_hash": hash_customer_password(password),
+                    "active": True,
+                    "created_at": date.today().isoformat(),
+                })
+                write_customers(read_customers() + [customer])
+                self.send_json({
+                    "customer": public_customer(customer),
+                    "initial_password": password,
+                }, 201)
+            except (json.JSONDecodeError, ValueError) as error:
+                self.send_json({"error": str(error) or "Invalid customer details"}, 400)
+            return
         conversion_match = re.fullmatch(r"/api/estimates/(EST-\d+)/convert", path)
         if conversion_match:
             estimate_id = conversion_match.group(1)
@@ -1726,6 +2093,33 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         path = urlparse(self.path).path
+        if not self.require_admin_api():
+            return
+        customer_match = re.fullmatch(r"/api/customers/(CUS-\d+)", path)
+        if customer_match:
+            customer_id = customer_match.group(1)
+            try:
+                updates = parse_json_request(self)
+                allowed_fields = {"name", "phone", "project_ids", "active"}
+                if not isinstance(updates, dict) or not updates or set(updates) - allowed_fields:
+                    raise ValueError("Provide valid customer details")
+                customers = read_customers()
+                index = next((i for i, item in enumerate(customers) if item.get("id") == customer_id), None)
+                if index is None:
+                    self.send_json({"error": "Customer not found"}, 404)
+                    return
+                updated = {**customers[index], **updates, "id": customer_id}
+                if "active" in updates and not isinstance(updates["active"], bool):
+                    raise ValueError("Customer account status must be enabled or disabled")
+                validate_customer(updated)
+                customers[index] = updated
+                write_customers(customers)
+                if not updated.get("active", True):
+                    remove_customer_sessions(customer_id)
+                self.send_json(public_customer(updated))
+            except (json.JSONDecodeError, ValueError) as error:
+                self.send_json({"error": str(error) or "Invalid customer details"}, 400)
+            return
         invoice_match = re.fullmatch(r"/api/invoices/(INV-\d+)", path)
         if invoice_match:
             invoice_id = invoice_match.group(1)
@@ -1916,6 +2310,8 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urlparse(self.path).path
+        if not self.require_admin_api():
+            return
         estimate_match = re.fullmatch(r"/api/estimates/(EST-\d+)", path)
         if estimate_match:
             estimate_id = estimate_match.group(1)
@@ -2033,6 +2429,9 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                         for movement in material.get("movements", [])
                     )):
                 self.send_json({"error": "This project has expenses, invoices, or other linked financial or work history and cannot be deleted."}, 409)
+                return
+            if any(project_id in customer.get("project_ids", []) for customer in read_customers()):
+                self.send_json({"error": "This project is assigned to a customer account. Remove that assignment before deleting the project."}, 409)
                 return
             projects = read_projects()
             remaining = [project for project in projects if project["id"] != project_id]

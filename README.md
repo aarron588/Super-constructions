@@ -13,6 +13,23 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
+## Admin and customer access
+
+Set `ADMIN_LOGIN_ID` and `ADMIN_PASSWORD` in `.env` before starting the app.
+The management workspace is available at `/admin-login`; all admin pages and
+management APIs require an admin session. Use a long, unique admin password.
+Set `COOKIE_SECURE=true` when serving the app over HTTPS behind a reverse proxy.
+
+Admins can open **Customers** in the workspace to assign projects and create
+customer accounts. Each account receives a generated login ID and password,
+shown once after creation. Share these details directly with the customer.
+Resetting a password generates a new password and signs out that customer's
+active sessions. Customers sign in at `/customer-portal` and
+can only see the projects and work updates assigned to their account.
+
+Sessions are held in memory and expire after 12 hours; customers and admins
+will need to sign in again after the app restarts.
+
 When `DATABASE_URL` is set, the app creates an `app_data` table in Neon and
 stores each existing JSON collection as a JSONB value. On first access, a
 collection is copied from its matching file in `data/` only if that collection
