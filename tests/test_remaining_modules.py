@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import app
 
@@ -31,12 +32,30 @@ class RemainingModuleApiTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.original_admin_login = os.environ.get("ADMIN_LOGIN_ID")
-        cls.original_admin_password = os.environ.get("ADMIN_PASSWORD")
         cls.original_database_url = os.environ.get("DATABASE_URL")
         os.environ["DATABASE_URL"] = ""
-        os.environ["ADMIN_LOGIN_ID"] = "test-admin"
-        os.environ["ADMIN_PASSWORD"] = "test-admin-password"
+        cls.original_admin_accounts_exist = app.admin_accounts_exist
+        cls.original_read_admin_user = app.read_admin_user
+        cls.original_create_first_admin = app.create_first_admin
+        cls.admin_accounts = {
+            "test-admin": {
+                "login_id": "test-admin",
+                "password_hash": app.hash_password("test-admin-password"),
+            }
+        }
+        app.admin_accounts_exist = lambda: bool(cls.admin_accounts)
+        app.read_admin_user = lambda login_id: cls.admin_accounts.get(login_id.casefold())
+
+        def create_first_admin(login_id, password_hash):
+            if cls.admin_accounts:
+                return False
+            cls.admin_accounts[login_id.casefold()] = {
+                "login_id": login_id,
+                "password_hash": password_hash,
+            }
+            return True
+
+        app.create_first_admin = create_first_admin
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.original_files = {name: getattr(app, name) for name in cls.FILE_NAMES}
         for name in cls.FILE_NAMES:
@@ -54,8 +73,9 @@ class RemainingModuleApiTests(unittest.TestCase):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request) as response:
-            cls.admin_cookie = response.headers.get("Set-Cookie").split(";", 1)[0]
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with urllib.request.urlopen(request) as response:
+                cls.admin_cookie = response.headers.get("Set-Cookie").split(";", 1)[0]
 
     @classmethod
     def tearDownClass(cls):
@@ -63,14 +83,9 @@ class RemainingModuleApiTests(unittest.TestCase):
         cls.server.server_close()
         for name, value in cls.original_files.items():
             setattr(app, name, value)
-        if cls.original_admin_login is None:
-            os.environ.pop("ADMIN_LOGIN_ID", None)
-        else:
-            os.environ["ADMIN_LOGIN_ID"] = cls.original_admin_login
-        if cls.original_admin_password is None:
-            os.environ.pop("ADMIN_PASSWORD", None)
-        else:
-            os.environ["ADMIN_PASSWORD"] = cls.original_admin_password
+        app.admin_accounts_exist = cls.original_admin_accounts_exist
+        app.read_admin_user = cls.original_read_admin_user
+        app.create_first_admin = cls.original_create_first_admin
         if cls.original_database_url is None:
             os.environ.pop("DATABASE_URL", None)
         else:
@@ -143,6 +158,88 @@ class RemainingModuleApiTests(unittest.TestCase):
                 return response.status, json.loads(response.read()), response.headers.get("Set-Cookie", "").split(";", 1)[0]
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read()), ""
+
+    def test_admin_config_status_is_public_and_reports_database_account(self):
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with patch.object(app, "admin_accounts_exist", return_value=True):
+                status, result = self.request("/api/admin/config-status", cookie="")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"configured": True, "setup_available": False})
+
+        with urllib.request.urlopen(self.base_url + "/admin-config-status") as response:
+            page = response.read().decode("utf-8")
+        self.assertIn("Admin account status", page)
+        self.assertNotIn("ADMIN_PASSWORD", page)
+
+    def test_admin_config_status_reports_available_first_account_setup(self):
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with patch.object(app, "admin_accounts_exist", return_value=False):
+                status, result = self.request("/api/admin/config-status", cookie="")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"configured": False, "setup_available": True})
+        with urllib.request.urlopen(self.base_url + "/admin-setup") as response:
+            page = response.read().decode("utf-8")
+        self.assertIn("Create admin account", page)
+
+    def test_admin_login_authenticates_against_database_hash(self):
+        with patch.dict(os.environ, {
+            "ADMIN_LOGIN_ID": "not-the-database-admin",
+            "ADMIN_PASSWORD": "not-the-database-password",
+        }):
+            with patch.object(app, "get_database_url", return_value="postgresql://test"):
+                status, _, cookie = self.request_for_cookie("/api/admin/login", {
+                    "login_id": "test-admin",
+                    "password": "test-admin-password",
+                })
+                self.assertEqual(status, 200)
+                self.assertTrue(cookie.startswith("admin_session="))
+
+                status, error, _ = self.request_for_cookie("/api/admin/login", {
+                    "login_id": "test-admin",
+                    "password": "wrong-password",
+                })
+        self.assertEqual(status, 401)
+        self.assertIn("incorrect", error["error"])
+
+    def test_first_admin_setup_saves_a_password_hash_once(self):
+        stored = {}
+
+        def save_first_admin(login_id, password_hash):
+            stored.update({"login_id": login_id, "password_hash": password_hash})
+            return True
+
+        password = "long-enough-test-password"
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with patch.object(app, "create_first_admin", side_effect=save_first_admin):
+                status, result = self.request("/api/admin/setup", "POST", {
+                    "login_id": "new-admin",
+                    "password": password,
+                }, cookie="")
+
+        self.assertEqual(status, 201)
+        self.assertEqual(result, {"created": True})
+        self.assertEqual(stored["login_id"], "new-admin")
+        self.assertNotEqual(stored["password_hash"], password)
+        self.assertTrue(app.verify_password(password, stored["password_hash"]))
+
+    def test_first_admin_setup_rejects_short_passwords_and_closed_setup(self):
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            status, error = self.request("/api/admin/setup", "POST", {
+                "login_id": "new-admin",
+                "password": "short",
+            }, cookie="")
+            self.assertEqual(status, 400)
+            self.assertIn("12 to 1024", error["error"])
+
+            with patch.object(app, "create_first_admin", return_value=False):
+                status, error = self.request("/api/admin/setup", "POST", {
+                    "login_id": "new-admin",
+                    "password": "long-enough-test-password",
+                }, cookie="")
+        self.assertEqual(status, 409)
+        self.assertIn("already complete", error["error"])
 
     def test_supplier_bill_payment_is_listed_in_payment_ledger(self):
         status, supplier = self.request("/api/suppliers", "POST", {

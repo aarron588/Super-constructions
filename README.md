@@ -15,9 +15,12 @@ python app.py
 
 ## Admin and customer access
 
-Set `ADMIN_LOGIN_ID` and `ADMIN_PASSWORD` in `.env` before starting the app.
-The management workspace is available at `/admin-login`; all admin pages and
-management APIs require an admin session. Use a long, unique admin password.
+Admin accounts are stored in Neon in the `admin_users` table with salted,
+PBKDF2-SHA256 password hashes. With `DATABASE_URL` configured, open
+`/admin-setup` to create the first admin account, then sign in at `/admin-login`.
+The one-time setup is closed after the first account is created; until then,
+the first visitor to complete setup can claim the account. Check setup status
+at `/admin-config-status`. Use a long, unique admin password.
 Set `COOKIE_SECURE=true` when serving the app over HTTPS behind a reverse proxy.
 
 Admins can open **Customers** in the workspace to assign projects and create

@@ -15,7 +15,9 @@ class FakeResult:
         self.value = value
 
     def fetchone(self):
-        return None if self.value is None else (self.value,)
+        if self.value is None:
+            return None
+        return self.value if isinstance(self.value, tuple) else (self.value,)
 
 
 class FakeConnection:
@@ -39,7 +41,12 @@ class FakeCursor:
     def execute(self, query, parameters=None):
         self.result = FakeResult()
         self.rows = []
-        if query.startswith("INSERT"):
+        if query.startswith("INSERT INTO admin_users"):
+            self.connection.database.setdefault("admin_users", []).append({
+                "login_id": parameters[0],
+                "password_hash": parameters[1],
+            })
+        elif query.startswith("INSERT"):
             for index in range(0, len(parameters), 2):
                 collection, value = parameters[index:index + 2]
                 records = json.loads(value)
@@ -47,7 +54,19 @@ class FakeCursor:
                     self.connection.database.setdefault(collection, records)
                 else:
                     self.connection.database[collection] = records
-        if query.startswith("SELECT collection, records"):
+        if query.startswith("SELECT EXISTS"):
+            self.result = FakeResult(bool(self.connection.database.get("admin_users")))
+        elif query.startswith("SELECT login_id, password_hash"):
+            login_id = parameters[0].casefold()
+            admin = next(
+                (item for item in self.connection.database.get("admin_users", [])
+                 if item["login_id"].casefold() == login_id),
+                None,
+            )
+            self.result = FakeResult(
+                None if admin is None else (admin["login_id"], admin["password_hash"])
+            )
+        elif query.startswith("SELECT collection, records"):
             self.rows = list(self.connection.database.items())
         elif query.startswith("SELECT"):
             self.result = FakeResult(self.connection.database.get(parameters[0]))
@@ -118,6 +137,32 @@ class NeonStoreTests(unittest.TestCase):
                 "projects": [{"id": "PRJ-001"}],
                 "invoices": [{"id": "INV-001"}],
             })
+
+
+class NeonAdminAccountTests(unittest.TestCase):
+    def test_first_admin_is_saved_as_a_hash_and_setup_cannot_be_repeated(self):
+        database = {}
+        fake_pg8000 = SimpleNamespace(
+            dbapi=SimpleNamespace(
+                connect=lambda **kwargs: FakeConnection(database)
+            )
+        )
+        password = "strong-test-password"
+        password_hash = app.hash_password(password)
+
+        with patch.dict(os.environ, {"DATABASE_URL": "postgresql://test"}):
+            with patch.dict(sys.modules, {"pg8000": fake_pg8000}):
+                self.assertTrue(app.create_first_admin("owner", password_hash))
+                self.assertTrue(app.admin_accounts_exist())
+                self.assertEqual(app.read_admin_user("OWNER"), {
+                    "login_id": "owner",
+                    "password_hash": password_hash,
+                })
+                self.assertFalse(app.create_first_admin("attacker", app.hash_password(password)))
+
+        self.assertEqual(len(database["admin_users"]), 1)
+        self.assertNotEqual(database["admin_users"][0]["password_hash"], password)
+        self.assertTrue(app.verify_password(password, database["admin_users"][0]["password_hash"]))
 
 
 if __name__ == "__main__":

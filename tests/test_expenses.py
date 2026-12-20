@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import app
 
@@ -19,12 +20,30 @@ class QuietConstructionHandler(app.ConstructionHandler):
 class ExpenseApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.original_admin_login = os.environ.get("ADMIN_LOGIN_ID")
-        cls.original_admin_password = os.environ.get("ADMIN_PASSWORD")
         cls.original_database_url = os.environ.get("DATABASE_URL")
         os.environ["DATABASE_URL"] = ""
-        os.environ["ADMIN_LOGIN_ID"] = "test-admin"
-        os.environ["ADMIN_PASSWORD"] = "test-admin-password"
+        cls.original_admin_accounts_exist = app.admin_accounts_exist
+        cls.original_read_admin_user = app.read_admin_user
+        cls.original_create_first_admin = app.create_first_admin
+        cls.admin_accounts = {
+            "test-admin": {
+                "login_id": "test-admin",
+                "password_hash": app.hash_password("test-admin-password"),
+            }
+        }
+        app.admin_accounts_exist = lambda: bool(cls.admin_accounts)
+        app.read_admin_user = lambda login_id: cls.admin_accounts.get(login_id.casefold())
+
+        def create_first_admin(login_id, password_hash):
+            if cls.admin_accounts:
+                return False
+            cls.admin_accounts[login_id.casefold()] = {
+                "login_id": login_id,
+                "password_hash": password_hash,
+            }
+            return True
+
+        app.create_first_admin = create_first_admin
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.original_expenses_file = app.EXPENSES_FILE
         cls.original_projects_file = app.PROJECTS_FILE
@@ -43,8 +62,9 @@ class ExpenseApiTests(unittest.TestCase):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request) as response:
-            cls.admin_cookie = response.headers.get("Set-Cookie").split(";", 1)[0]
+        with patch.object(app, "get_database_url", return_value="postgresql://test"):
+            with urllib.request.urlopen(request) as response:
+                cls.admin_cookie = response.headers.get("Set-Cookie").split(";", 1)[0]
 
     @classmethod
     def tearDownClass(cls):
@@ -52,14 +72,9 @@ class ExpenseApiTests(unittest.TestCase):
         cls.server.server_close()
         app.EXPENSES_FILE = cls.original_expenses_file
         app.PROJECTS_FILE = cls.original_projects_file
-        if cls.original_admin_login is None:
-            os.environ.pop("ADMIN_LOGIN_ID", None)
-        else:
-            os.environ["ADMIN_LOGIN_ID"] = cls.original_admin_login
-        if cls.original_admin_password is None:
-            os.environ.pop("ADMIN_PASSWORD", None)
-        else:
-            os.environ["ADMIN_PASSWORD"] = cls.original_admin_password
+        app.admin_accounts_exist = cls.original_admin_accounts_exist
+        app.read_admin_user = cls.original_read_admin_user
+        app.create_first_admin = cls.original_create_first_admin
         if cls.original_database_url is None:
             os.environ.pop("DATABASE_URL", None)
         else:
