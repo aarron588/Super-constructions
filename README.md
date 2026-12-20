@@ -18,3 +18,10 @@ stores each existing JSON collection as a JSONB value. On first access, a
 collection is copied from its matching file in `data/` only if that collection
 does not already exist in Neon. Further reads and writes use Neon; remove
 `DATABASE_URL` from `.env` to continue using local JSON files.
+
+## Render
+
+The repository includes a Render blueprint. Create a Render service from the
+repository and set `DATABASE_URL` to your Neon PostgreSQL connection string
+when prompted. Render runs `python app.py`; the server binds to `0.0.0.0` and
+uses the `PORT` provided by Render.

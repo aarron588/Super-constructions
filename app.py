@@ -1953,7 +1953,9 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    address = ("127.0.0.1", 8000)
-    print("Super Construction is running at http://127.0.0.1:8000")
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8000"))
+    address = (host, port)
+    print(f"Super Construction is running at http://{host}:{port}")
     ThreadingHTTPServer(address, ConstructionHandler).serve_forever()
 
