@@ -62,6 +62,13 @@ function renderActivities(activities) {
   `).join("");
 }
 
+const greetingHour = new Date().getHours();
+const greeting = greetingHour < 12 ? "Good morning" : greetingHour < 18 ? "Good afternoon" : "Good evening";
+const dashboardHeading = document.querySelector(".welcome-row h1");
+if (dashboardHeading) {
+  dashboardHeading.innerHTML = `${greeting}, Admin <span aria-hidden="true">✦</span>`;
+}
+
 async function loadDashboard() {
   const refreshButton = document.querySelector("#dashboard-refresh");
   refreshButton.disabled = true;
