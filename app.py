@@ -1,13 +1,18 @@
 import json
 import math
+import os
 import re
+import ssl
 from datetime import date, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
+from dotenv import load_dotenv
 
 
 ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 STATIC_DIR = ROOT / "static"
 CUSTOMERS_FILE = ROOT / "data" / "customers.json"
 PROJECTS_FILE = ROOT / "data" / "projects.json"
@@ -22,11 +27,121 @@ PAYMENTS_FILE = ROOT / "data" / "payments.json"
 PROJECTS_FILE.parent.mkdir(exist_ok=True)
 
 
-def read_projects():
-    if not PROJECTS_FILE.exists():
+def read_store(file_path):
+    database_url = get_database_url()
+    if database_url:
+        return read_database_store(file_path, database_url)
+    return read_store_from_file(file_path)
+
+
+def get_database_url():
+    return os.environ.get("DATABASE_URL", "").strip()
+
+
+def get_postgres_driver():
+    try:
+        from pg8000 import dbapi
+    except ImportError as error:
+        raise RuntimeError(
+            "DATABASE_URL is set, but pg8000 is not installed. "
+            "Install the project dependencies with `python -m pip install -r requirements.txt`."
+        ) from error
+    return dbapi
+
+
+def connect_to_database(database_url):
+    parsed_url = urlparse(database_url)
+    if parsed_url.scheme not in {"postgres", "postgresql"} or not parsed_url.hostname:
+        raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+
+    query = parse_qs(parsed_url.query)
+    sslmode = query.get("sslmode", ["prefer"])[0]
+    ssl_context = None if sslmode == "disable" else ssl.create_default_context()
+    driver = get_postgres_driver()
+    return driver.connect(
+        user=unquote(parsed_url.username or ""),
+        password=unquote(parsed_url.password or ""),
+        host=parsed_url.hostname,
+        port=parsed_url.port or 5432,
+        database=unquote(parsed_url.path.lstrip("/")),
+        ssl_context=ssl_context,
+    )
+
+
+def execute_database(connection, query, parameters=None, fetchone=False):
+    cursor = connection.cursor()
+    try:
+        if parameters is None:
+            cursor.execute(query)
+        else:
+            cursor.execute(query, parameters)
+        return cursor.fetchone() if fetchone else None
+    finally:
+        cursor.close()
+
+
+def ensure_database_table(connection):
+    execute_database(
+        connection,
+        "CREATE TABLE IF NOT EXISTS app_data "
+        "(collection TEXT PRIMARY KEY, records JSONB NOT NULL)"
+    )
+
+
+def read_database_store(file_path, database_url):
+    collection = file_path.stem
+    seed_records = read_store_from_file(file_path)
+    connection = connect_to_database(database_url)
+    try:
+        ensure_database_table(connection)
+        execute_database(
+            connection,
+            "INSERT INTO app_data (collection, records) VALUES (%s, %s::jsonb) "
+            "ON CONFLICT (collection) DO NOTHING",
+            (collection, json.dumps(seed_records)),
+        )
+        row = execute_database(
+            connection,
+            "SELECT records FROM app_data WHERE collection = %s",
+            (collection,),
+            fetchone=True,
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    if row is None:
+        raise RuntimeError(f"Database collection {collection!r} could not be loaded")
+    return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+
+
+def read_store_from_file(file_path):
+    if not file_path.exists():
         return []
-    content = PROJECTS_FILE.read_text(encoding="utf-8")
+    content = file_path.read_text(encoding="utf-8")
     return json.loads(content) if content.strip() else []
+
+
+def write_store(file_path, records):
+    database_url = get_database_url()
+    if database_url:
+        connection = connect_to_database(database_url)
+        try:
+            ensure_database_table(connection)
+            execute_database(
+                connection,
+                "INSERT INTO app_data (collection, records) VALUES (%s, %s::jsonb) "
+                "ON CONFLICT (collection) DO UPDATE SET records = EXCLUDED.records",
+                (file_path.stem, json.dumps(records)),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return
+    file_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+
+
+def read_projects():
+    return read_store(PROJECTS_FILE)
 
 
 def write_projects(projects):
@@ -34,7 +149,7 @@ def write_projects(projects):
         {key: value for key, value in project.items() if key not in {"customer_id", "customer_name"}}
         for project in projects
     ]
-    PROJECTS_FILE.write_text(json.dumps(standalone_projects, indent=2), encoding="utf-8")
+    write_store(PROJECTS_FILE, standalone_projects)
 
 
 def migrate_projects_to_standalone():
@@ -106,91 +221,67 @@ def next_project_id():
 
 
 def read_estimates():
-    if not ESTIMATES_FILE.exists():
-        return []
-    content = ESTIMATES_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(ESTIMATES_FILE)
 
 
 def write_estimates(estimates):
-    ESTIMATES_FILE.write_text(json.dumps(estimates, indent=2), encoding="utf-8")
+    write_store(ESTIMATES_FILE, estimates)
 
 
 def read_invoices():
-    if not INVOICES_FILE.exists():
-        return []
-    content = INVOICES_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(INVOICES_FILE)
 
 
 def write_invoices(invoices):
-    INVOICES_FILE.write_text(json.dumps(invoices, indent=2), encoding="utf-8")
+    write_store(INVOICES_FILE, invoices)
 
 
 def read_materials():
-    if not MATERIALS_FILE.exists():
-        return []
-    content = MATERIALS_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(MATERIALS_FILE)
 
 
 def write_materials(materials):
-    MATERIALS_FILE.write_text(json.dumps(materials, indent=2), encoding="utf-8")
+    write_store(MATERIALS_FILE, materials)
 
 
 def read_expenses():
-    if not EXPENSES_FILE.exists():
-        return []
-    content = EXPENSES_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(EXPENSES_FILE)
 
 
 def write_expenses(expenses):
-    EXPENSES_FILE.write_text(json.dumps(expenses, indent=2), encoding="utf-8")
+    write_store(EXPENSES_FILE, expenses)
 
 
 def read_suppliers():
-    if not SUPPLIERS_FILE.exists():
-        return []
-    content = SUPPLIERS_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(SUPPLIERS_FILE)
 
 
 def write_suppliers(suppliers):
-    SUPPLIERS_FILE.write_text(json.dumps(suppliers, indent=2), encoding="utf-8")
+    write_store(SUPPLIERS_FILE, suppliers)
 
 
 def read_employees():
-    if not EMPLOYEES_FILE.exists():
-        return []
-    content = EMPLOYEES_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(EMPLOYEES_FILE)
 
 
 def write_employees(employees):
-    EMPLOYEES_FILE.write_text(json.dumps(employees, indent=2), encoding="utf-8")
+    write_store(EMPLOYEES_FILE, employees)
 
 
 def read_progress():
-    if not PROGRESS_FILE.exists():
-        return []
-    content = PROGRESS_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(PROGRESS_FILE)
 
 
 def write_progress(entries):
-    PROGRESS_FILE.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+    write_store(PROGRESS_FILE, entries)
 
 
 def read_payments():
-    if not PAYMENTS_FILE.exists():
-        return []
-    content = PAYMENTS_FILE.read_text(encoding="utf-8")
-    return json.loads(content) if content.strip() else []
+    return read_store(PAYMENTS_FILE)
 
 
 def write_payments(payments):
-    PAYMENTS_FILE.write_text(json.dumps(payments, indent=2), encoding="utf-8")
+    write_store(PAYMENTS_FILE, payments)
 
 
 def validate_estimate(estimate):
