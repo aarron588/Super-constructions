@@ -17,6 +17,7 @@ from threading import Lock, local
 from urllib.parse import parse_qs, unquote, urlparse
 
 import phonenumbers
+from phonenumbers.phonemetadata import PhoneMetadata
 from dotenv import load_dotenv
 
 
@@ -546,6 +547,21 @@ def verify_password(password, stored_hash):
         return False
     actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
     return hmac.compare_digest(actual, expected)
+
+
+def phone_region_data(region):
+    metadata = PhoneMetadata.metadata_for_region(region)
+    phone_description = metadata.mobile if metadata and metadata.mobile else (
+        metadata.general_desc if metadata else None
+    )
+    possible_lengths = phone_description.possible_length if phone_description else ()
+    if not any(length > 0 for length in possible_lengths) and metadata:
+        possible_lengths = metadata.general_desc.possible_length
+    return {
+        "region": region,
+        "calling_code": str(phonenumbers.country_code_for_region(region)),
+        "possible_lengths": sorted({length for length in possible_lengths if length > 0}),
+    }
 
 
 def validate_customer(customer):
@@ -1965,10 +1981,7 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/phone-regions":
             regions = [
-                {
-                    "region": region,
-                    "calling_code": str(phonenumbers.country_code_for_region(region)),
-                }
+                phone_region_data(region)
                 for region in phonenumbers.SUPPORTED_REGIONS
                 if phonenumbers.country_code_for_region(region)
             ]

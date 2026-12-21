@@ -182,8 +182,12 @@ class RemainingModuleApiTests(unittest.TestCase):
         status, regions = self.request("/api/phone-regions")
 
         self.assertEqual(status, 200)
-        self.assertIn({"region": "IN", "calling_code": "91"}, regions)
-        self.assertIn({"region": "US", "calling_code": "1"}, regions)
+        india = next(region for region in regions if region["region"] == "IN")
+        united_states = next(region for region in regions if region["region"] == "US")
+        self.assertEqual(india["calling_code"], "91")
+        self.assertEqual(india["possible_lengths"], [10])
+        self.assertEqual(united_states["calling_code"], "1")
+        self.assertIn(10, united_states["possible_lengths"])
         self.assertGreater(len(regions), 200)
 
     def test_admin_config_status_reports_available_first_account_setup(self):

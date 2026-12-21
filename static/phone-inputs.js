@@ -11,6 +11,25 @@
     return input.closest(".phone-input-row")?.querySelector("[data-phone-country]");
   }
 
+  function getRegion(input) {
+    const select = getCountrySelect(input);
+    return regions.find((region) => region.region === select?.value);
+  }
+
+  function maximumLength(region) {
+    return region?.possible_lengths?.length
+      ? Math.max(...region.possible_lengths)
+      : 15;
+  }
+
+  function updateLengthLimit(input) {
+    const largestCountryLength = regions.reduce(
+      (largest, region) => Math.max(largest, maximumLength(region)),
+      15,
+    );
+    input.maxLength = largestCountryLength + 4;
+  }
+
   function syncInternationalPrefix(input) {
     const raw = input.value.trim();
     if (!raw.startsWith("+") || !regions.length) return;
@@ -28,6 +47,15 @@
 
     select.value = selected.region;
     input.value = digits.slice(selected.calling_code.length);
+  }
+
+  function handleInput(input) {
+    syncInternationalPrefix(input);
+    if (!input.value.trim().startsWith("+")) {
+      const region = getRegion(input);
+      input.value = input.value.replace(/\D/g, "").slice(0, maximumLength(region));
+    }
+    updateLengthLimit(input);
   }
 
   function fillCountrySelect(select) {
@@ -62,9 +90,13 @@
       regions = data.filter((region) => (
         /^[A-Z]{2}$/.test(region.region)
         && /^\d{1,3}$/.test(region.calling_code)
+        && Array.isArray(region.possible_lengths)
       ));
       countrySelects.forEach(fillCountrySelect);
-      phoneInputs.forEach(syncInternationalPrefix);
+      phoneInputs.forEach((input) => {
+        syncInternationalPrefix(input);
+        updateLengthLimit(input);
+      });
     })
     .catch((error) => {
       loadError = error;
@@ -73,7 +105,8 @@
     });
 
   phoneInputs.forEach((input) => {
-    input.addEventListener("input", () => syncInternationalPrefix(input));
+    input.addEventListener("input", () => handleInput(input));
+    getCountrySelect(input)?.addEventListener("change", () => updateLengthLimit(input));
   });
 
   window.PhoneInputs = {
@@ -81,19 +114,32 @@
     set(input, value) {
       input.value = value || "";
       syncInternationalPrefix(input);
+      if (!input.value.trim().startsWith("+")) {
+        input.value = input.value.replace(/\D/g, "");
+      }
+      updateLengthLimit(input);
     },
     value(input) {
       if (loadError) {
         throw new Error("Could not load country codes. Refresh the page and try again.");
       }
+      syncInternationalPrefix(input);
       const raw = input.value.trim();
       const digits = raw.replace(/\D/g, "");
       if (!digits) return "";
-      if (raw.startsWith("+")) return `+${digits}`;
+      if (raw.startsWith("+")) {
+        throw new Error("Enter a phone number with a supported country calling code.");
+      }
 
-      const select = getCountrySelect(input);
-      const region = regions.find((item) => item.region === select?.value);
+      const region = getRegion(input);
       if (!region) throw new Error("Select a country for the phone number.");
+      const validLengths = region.possible_lengths;
+      if (validLengths.length && !validLengths.includes(digits.length)) {
+        const expected = validLengths.length === 1
+          ? `${validLengths[0]} digits`
+          : `one of these lengths: ${validLengths.join(", ")} digits`;
+        throw new Error(`Enter ${expected} for ${countryName(region.region)} (+${region.calling_code}).`);
+      }
       return `+${region.calling_code}${digits}`;
     },
   };
