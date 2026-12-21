@@ -237,14 +237,22 @@ rows.addEventListener('click', async event => {
     const record = customerProjects.find(item => item.id === deleteButton.dataset.delete);
     const name = record?.project?.name || record?.customer?.name || 'this record';
     if (!window.confirm(`Delete ${name}? Related project history may prevent deletion.`)) return;
+    deleteButton.disabled = true;
     try {
       const response = await fetch(`/api/customer-projects/${encodeURIComponent(deleteButton.dataset.delete)}`, { method: 'DELETE' });
       const result = await response.json();
+      if (response.status === 404) {
+        await loadProjects();
+        showToast('This customer project was already removed. The list has been refreshed.', 'error');
+        return;
+      }
       if (!response.ok) throw new Error(result.error || 'Unable to delete customer project.');
       showToast('Customer project deleted.');
       await loadProjects();
     } catch (error) {
       showToast(error.message, 'error');
+    } finally {
+      deleteButton.disabled = false;
     }
   }
 });
