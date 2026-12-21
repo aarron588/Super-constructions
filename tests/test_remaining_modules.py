@@ -477,6 +477,53 @@ class RemainingModuleApiTests(unittest.TestCase):
         self.assertEqual(updated["record"]["project"]["name"], "Updated combined project")
         self.assertEqual(app.read_customers()[0]["project_ids"], ["PRJ-902"])
 
+    def test_delete_customer_project_with_unassigned_projects(self):
+        status, created = self.request("/api/customers", "POST", {
+            "name": "Customer to delete",
+            "phone": "555-0152",
+            "project_ids": ["PRJ-901"],
+        })
+        self.assertEqual(status, 201)
+        record = next(
+            item for item in self.request("/api/customer-projects")[1]
+            if item["customer"] and item["customer"]["id"] == created["customer"]["id"]
+        )
+
+        status, result = self.request(
+            "/api/customer-projects/{}".format(record["id"]),
+            "DELETE",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result["deleted"], record["id"])
+        self.assertIn("PRJ-901", {project["id"] for project in app.read_projects()})
+        self.assertEqual(
+            next(
+                customer["project_ids"] for customer in app.read_customers()
+                if customer["id"] == created["customer"]["id"]
+            ),
+            [],
+        )
+        customer_record = next(
+            item for item in self.request("/api/customer-projects")[1]
+            if item["customer"] and item["customer"]["id"] == created["customer"]["id"]
+        )
+        self.assertIsNone(customer_record["project"])
+
+        status, result = self.request(
+            "/api/customer-projects/{}".format(customer_record["id"]),
+            "DELETE",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["deleted"], customer_record["id"])
+        self.assertEqual(
+            [customer["id"] for customer in app.read_customers()],
+            [],
+        )
+        status, result = self.request("/api/projects/PRJ-901", "DELETE")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["deleted"], "PRJ-901")
+
     def test_monthly_report_separates_material_purchases_from_usage(self):
         status, material = self.request("/api/materials", "POST", {
             "name": "Cement",

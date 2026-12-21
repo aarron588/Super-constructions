@@ -2830,7 +2830,8 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
             other_customer_records = (
                 customer and any(
                     item["id"] != record_id
-                    and item.get("customer", {}).get("id") == customer.get("id")
+                    and isinstance(item.get("customer"), dict)
+                    and item["customer"].get("id") == customer.get("id")
                     for item in records
                 )
             )
