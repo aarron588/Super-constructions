@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f5f7fb">
   <title>Labour &amp; Employees | Super Construction</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/phone-inputs.js" defer></script>
   <script src="/employees.js?v=20261125-2200" defer></script>
   <script src="/ui.js" defer></script>
 </head>
@@ -46,7 +47,7 @@
   <div class="modal-backdrop" id="employee-modal" aria-hidden="true"><div class="modal employee-editor" role="dialog" aria-modal="true" aria-labelledby="employee-modal-title">
     <div class="modal-heading"><div><p class="eyebrow">EMPLOYEE DETAILS</p><h2 id="employee-modal-title">Add employee</h2></div><button class="modal-close" id="employee-modal-close" type="button" aria-label="Close">×</button></div>
     <form id="employee-form"><input type="hidden" id="employee-id"><div class="form-grid">
-      <label>Name *<input id="employee-name" required maxlength="120"></label><label>Contact number<input id="employee-phone" maxlength="30"></label>
+      <label>Name *<input id="employee-name" required maxlength="120"></label><div class="phone-field"><label for="employee-phone">Contact number</label><div class="phone-input-row"><select data-phone-country aria-label="Phone country" disabled><option value="IN">India (+91)</option></select><input id="employee-phone" data-phone-number maxlength="30" type="tel" autocomplete="tel-national"></div></div>
       <label>Job role *<input id="employee-role" required maxlength="80" placeholder="Mason, electrician, supervisor"></label><label>Daily wage (₹) *<input id="employee-wage" type="number" min="0.01" step="0.01" required></label>
       <label>Joining date *<input id="employee-joined" type="date" required></label><label>Status<select id="employee-status"><option>Active</option><option>Inactive</option></select></label>
     </div><p class="form-error" id="employee-form-error" role="alert"></p><div class="modal-actions"><button class="secondary-button" id="employee-cancel" type="button">Cancel</button><button class="primary-button" type="submit">Save employee</button></div></form>

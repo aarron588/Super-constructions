@@ -155,7 +155,7 @@ function openEmployeeModal(employee = null) {
   document.querySelector("#employee-modal-title").textContent = employee ? "Edit employee" : "Add employee";
   document.querySelector("#employee-id").value = employee?.id || "";
   document.querySelector("#employee-name").value = employee?.name || "";
-  document.querySelector("#employee-phone").value = employee?.phone || "";
+  window.PhoneInputs.set(document.querySelector("#employee-phone"), employee?.phone || "");
   document.querySelector("#employee-role").value = employee?.role || "";
   document.querySelector("#employee-wage").value = employee?.daily_wage ?? "";
   document.querySelector("#employee-joined").value = employee?.joined_on || localDateValue();
@@ -208,16 +208,17 @@ employeeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = employeeForm.querySelector('button[type="submit"]');
   button.disabled = true;
-  const id = document.querySelector("#employee-id").value;
-  const payload = {
-    name: document.querySelector("#employee-name").value.trim(),
-    phone: document.querySelector("#employee-phone").value.trim(),
-    role: document.querySelector("#employee-role").value.trim(),
-    daily_wage: Number(document.querySelector("#employee-wage").value),
-    joined_on: document.querySelector("#employee-joined").value,
-    status: document.querySelector("#employee-status").value,
-  };
   try {
+    await window.PhoneInputs.ready;
+    const id = document.querySelector("#employee-id").value;
+    const payload = {
+      name: document.querySelector("#employee-name").value.trim(),
+      phone: window.PhoneInputs.value(document.querySelector("#employee-phone")),
+      role: document.querySelector("#employee-role").value.trim(),
+      daily_wage: Number(document.querySelector("#employee-wage").value),
+      joined_on: document.querySelector("#employee-joined").value,
+      status: document.querySelector("#employee-status").value,
+    };
     const response = await fetch(id ? `/api/employees/${encodeURIComponent(id)}` : "/api/employees", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },

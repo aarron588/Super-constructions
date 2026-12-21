@@ -132,7 +132,7 @@ function openProjectModal(record = null) {
   document.getElementById('project-record-id').value = record?.id || '';
   document.getElementById('project-modal-title').textContent = record ? 'Edit customer & project' : 'Add customer & project';
   document.getElementById('project-customer-name').value = record?.customer?.name || '';
-  document.getElementById('project-customer-phone').value = record?.customer?.phone || '';
+  window.PhoneInputs.set(document.getElementById('project-customer-phone'), record?.customer?.phone || '');
   document.getElementById('project-customer-name').required = !record || Boolean(record.customer);
   const passwordField = document.getElementById('project-customer-password-field');
   passwordField.hidden = Boolean(record?.customer);
@@ -180,28 +180,30 @@ async function resetCustomerPassword(customerId) {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const recordId = document.getElementById('project-record-id').value;
-  const customer = {
-    name: document.getElementById('project-customer-name').value.trim(),
-    phone: document.getElementById('project-customer-phone').value.trim(),
-  };
-  const password = document.getElementById('project-customer-password').value;
-  const existingRecord = customerProjects.find(record => record.id === recordId);
-  if (password && (!recordId || !existingRecord?.customer)) customer.password = password;
-
-  const project = {
-    name: document.getElementById('project-name').value.trim(),
-    location: document.getElementById('project-location').value.trim(),
-    supervisor: document.getElementById('project-supervisor').value.trim(),
-    budget: Number(document.getElementById('project-budget').value || 0),
-    contract_amount: Number(document.getElementById('project-contract').value || 0),
-    start_date: document.getElementById('project-start-date').value,
-    expected_completion_date: document.getElementById('project-completion-date').value,
-    status: document.getElementById('project-status').value,
-    progress: Number(document.getElementById('project-progress').value || 0),
-  };
-
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
   try {
+    await window.PhoneInputs.ready;
+    const recordId = document.getElementById('project-record-id').value;
+    const customer = {
+      name: document.getElementById('project-customer-name').value.trim(),
+      phone: window.PhoneInputs.value(document.getElementById('project-customer-phone')),
+    };
+    const password = document.getElementById('project-customer-password').value;
+    const existingRecord = customerProjects.find(record => record.id === recordId);
+    if (password && (!recordId || !existingRecord?.customer)) customer.password = password;
+
+    const project = {
+      name: document.getElementById('project-name').value.trim(),
+      location: document.getElementById('project-location').value.trim(),
+      supervisor: document.getElementById('project-supervisor').value.trim(),
+      budget: Number(document.getElementById('project-budget').value || 0),
+      contract_amount: Number(document.getElementById('project-contract').value || 0),
+      start_date: document.getElementById('project-start-date').value,
+      expected_completion_date: document.getElementById('project-completion-date').value,
+      status: document.getElementById('project-status').value,
+      progress: Number(document.getElementById('project-progress').value || 0),
+    };
     const url = recordId
       ? `/api/customer-projects/${encodeURIComponent(recordId)}`
       : '/api/customer-projects';
@@ -221,6 +223,8 @@ form.addEventListener('submit', async event => {
     await loadProjects();
   } catch (error) {
     showToast(error.message, 'error');
+  } finally {
+    submitButton.disabled = false;
   }
 });
 

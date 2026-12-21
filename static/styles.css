@@ -338,6 +338,11 @@ h1 span { color: #e9ad35; font-size: 18px; vertical-align: 3px; }
 .form-grid input, .form-grid select, .form-grid textarea { width: 100%; margin-top: 7px; border: 1px solid #e3e8ef; border-radius: 7px; background: #fff; color: #38465b; font: inherit; font-size: 10px; outline: none; }
 .form-grid input, .form-grid select { height: 38px; padding: 0 10px; }
 .form-grid textarea { resize: vertical; padding: 9px 10px; }
+.phone-field { min-width: 0; }
+.phone-field > label { display: block; color: #69758a; font-size: 9px; font-weight: 650; }
+.phone-input-row { display: flex; gap: 6px; margin-top: 7px; }
+.phone-input-row select { flex: 0 0 145px; width: 145px; min-width: 0; margin-top: 0; }
+.phone-input-row input { flex: 1; width: auto; min-width: 0; margin-top: 0; }
 .customer-project-entry { padding: 12px; border: 1px solid #e8edf5; border-radius: 8px; background: #fbfcfe; }
 .customer-project-entry-heading { margin-bottom: 11px; }
 .customer-project-entry-heading strong, .customer-project-entry-heading span { display: block; }

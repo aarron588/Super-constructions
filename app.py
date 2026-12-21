@@ -16,6 +16,7 @@ from pathlib import Path
 from threading import Lock, local
 from urllib.parse import parse_qs, unquote, urlparse
 
+import phonenumbers
 from dotenv import load_dotenv
 
 
@@ -1961,6 +1962,17 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/customers":
             self.send_json([public_customer(customer) for customer in read_customers()])
+            return
+        if path == "/api/phone-regions":
+            regions = [
+                {
+                    "region": region,
+                    "calling_code": str(phonenumbers.country_code_for_region(region)),
+                }
+                for region in phonenumbers.SUPPORTED_REGIONS
+                if phonenumbers.country_code_for_region(region)
+            ]
+            self.send_json(regions)
             return
         if path == "/api/customer-projects":
             self.send_json([

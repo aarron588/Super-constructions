@@ -178,6 +178,14 @@ class RemainingModuleApiTests(unittest.TestCase):
         self.assertIn("Admin account status", page)
         self.assertNotIn("ADMIN_PASSWORD", page)
 
+    def test_phone_regions_include_india_and_international_dialing_codes(self):
+        status, regions = self.request("/api/phone-regions")
+
+        self.assertEqual(status, 200)
+        self.assertIn({"region": "IN", "calling_code": "91"}, regions)
+        self.assertIn({"region": "US", "calling_code": "1"}, regions)
+        self.assertGreater(len(regions), 200)
+
     def test_admin_config_status_reports_available_first_account_setup(self):
         with patch.object(app, "get_database_url", return_value="postgresql://test"):
             with patch.object(app, "admin_accounts_exist", return_value=False):

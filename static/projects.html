@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f5f7fb">
   <title>Customers &amp; projects | Super Construction</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/phone-inputs.js" defer></script>
   <script src="/projects.js?v=20260322-1" defer></script>
   <script src="/ui.js" defer></script>
 </head>
@@ -86,7 +87,7 @@
         <input type="hidden" id="project-record-id">
         <div class="form-grid">
           <label>Customer name *<input id="project-customer-name" required maxlength="120" placeholder="Customer or company name"></label>
-          <label>Phone number<input id="project-customer-phone" maxlength="40" type="tel" placeholder="Optional contact number"></label>
+          <div class="phone-field"><label for="project-customer-phone">Phone number</label><div class="phone-input-row"><select data-phone-country aria-label="Phone country" disabled><option value="IN">India (+91)</option></select><input id="project-customer-phone" data-phone-number maxlength="40" type="tel" autocomplete="tel-national" placeholder="Optional contact number"></div></div>
           <label class="form-full" id="project-customer-password-field">Password (optional)<input id="project-customer-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" placeholder="Leave blank to generate one"><small class="field-help">Choose at least 12 characters, or leave blank for a generated password.</small></label>
           <label>Project name *<input id="project-name" required placeholder="e.g. Sharma Residence"></label>
           <label>Project location *<input id="project-location" required placeholder="Area, city"></label>

@@ -136,7 +136,7 @@ function openSupplierModal(supplier = null) {
   document.querySelector("#supplier-modal-title").textContent = supplier ? "Edit supplier" : "Add supplier";
   document.querySelector("#supplier-id").value = supplier?.id || "";
   document.querySelector("#supplier-name").value = supplier?.name || "";
-  document.querySelector("#supplier-phone").value = supplier?.contact_number || "";
+  window.PhoneInputs.set(document.querySelector("#supplier-phone"), supplier?.contact_number || "");
   document.querySelector("#supplier-email").value = supplier?.email || "";
   document.querySelector("#supplier-gst").value = supplier?.gst_number || "";
   document.querySelector("#supplier-terms").value = supplier?.payment_terms_days ?? 0;
@@ -189,17 +189,18 @@ supplierForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = supplierForm.querySelector('button[type="submit"]');
   button.disabled = true;
-  const id = document.querySelector("#supplier-id").value;
-  const payload = {
-    name: document.querySelector("#supplier-name").value.trim(),
-    contact_number: document.querySelector("#supplier-phone").value.trim(),
-    email: document.querySelector("#supplier-email").value.trim(),
-    gst_number: document.querySelector("#supplier-gst").value.trim(),
-    payment_terms_days: Number(document.querySelector("#supplier-terms").value),
-    materials_supplied: document.querySelector("#supplier-materials").value.split("\n").map((item) => item.trim()).filter(Boolean),
-    address: document.querySelector("#supplier-address").value.trim(),
-  };
   try {
+    await window.PhoneInputs.ready;
+    const id = document.querySelector("#supplier-id").value;
+    const payload = {
+      name: document.querySelector("#supplier-name").value.trim(),
+      contact_number: window.PhoneInputs.value(document.querySelector("#supplier-phone")),
+      email: document.querySelector("#supplier-email").value.trim(),
+      gst_number: document.querySelector("#supplier-gst").value.trim(),
+      payment_terms_days: Number(document.querySelector("#supplier-terms").value),
+      materials_supplied: document.querySelector("#supplier-materials").value.split("\n").map((item) => item.trim()).filter(Boolean),
+      address: document.querySelector("#supplier-address").value.trim(),
+    };
     const response = await fetch(id ? `/api/suppliers/${encodeURIComponent(id)}` : "/api/suppliers", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },

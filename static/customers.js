@@ -74,7 +74,7 @@ function openModal(customer = null) {
   document.querySelector("#customer-modal-title").textContent = customer ? "Edit customer" : "Add customer";
   document.querySelector("#customer-id").value = customer?.id || "";
   document.querySelector("#customer-name").value = customer?.name || "";
-  document.querySelector("#customer-phone").value = customer?.phone || "";
+  window.PhoneInputs.set(document.querySelector("#customer-phone"), customer?.phone || "");
   document.querySelector("#customer-active").checked = customer?.active ?? true;
   document.querySelector("#customer-active-field").hidden = !customer;
   document.querySelector("#customer-password-field").hidden = Boolean(customer);
@@ -125,18 +125,19 @@ form.addEventListener("submit", async (event) => {
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   const id = document.querySelector("#customer-id").value;
-  const payload = {
-    name: document.querySelector("#customer-name").value.trim(),
-    phone: document.querySelector("#customer-phone").value.trim(),
-    project_ids: selectedProjectIds(),
-  };
-  if (id) {
-    payload.active = document.querySelector("#customer-active").checked;
-  } else {
-    const password = document.querySelector("#customer-password").value;
-    if (password) payload.password = password;
-  }
   try {
+    await window.PhoneInputs.ready;
+    const payload = {
+      name: document.querySelector("#customer-name").value.trim(),
+      phone: window.PhoneInputs.value(document.querySelector("#customer-phone")),
+      project_ids: selectedProjectIds(),
+    };
+    if (id) {
+      payload.active = document.querySelector("#customer-active").checked;
+    } else {
+      const password = document.querySelector("#customer-password").value;
+      if (password) payload.password = password;
+    }
     const response = await fetch(id ? `/api/customers/${encodeURIComponent(id)}` : "/api/customers", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },

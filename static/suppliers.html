@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f5f7fb">
   <title>Suppliers | Super Construction</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/phone-inputs.js" defer></script>
   <script src="/suppliers.js?v=20261125-2200" defer></script>
   <script src="/ui.js" defer></script>
 </head>
@@ -52,7 +53,7 @@
   <div class="modal-backdrop" id="supplier-modal" aria-hidden="true"><div class="modal supplier-editor" role="dialog" aria-modal="true" aria-labelledby="supplier-modal-title">
     <div class="modal-heading"><div><p class="eyebrow">SUPPLIER DETAILS</p><h2 id="supplier-modal-title">Add supplier</h2></div><button class="modal-close" id="supplier-modal-close" type="button" aria-label="Close">×</button></div>
     <form id="supplier-form"><input type="hidden" id="supplier-id"><div class="form-grid">
-      <label>Supplier name *<input id="supplier-name" required maxlength="120"></label><label>Contact number<input id="supplier-phone" maxlength="30"></label>
+      <label>Supplier name *<input id="supplier-name" required maxlength="120"></label><div class="phone-field"><label for="supplier-phone">Contact number</label><div class="phone-input-row"><select data-phone-country aria-label="Phone country" disabled><option value="IN">India (+91)</option></select><input id="supplier-phone" data-phone-number maxlength="30" type="tel" autocomplete="tel-national"></div></div>
       <label>Email<input id="supplier-email" type="email" maxlength="120"></label><label>GST number<input id="supplier-gst" maxlength="20"></label>
       <label>Payment terms (days)<input id="supplier-terms" type="number" min="0" max="365" step="1" value="0"></label>
       <label class="form-full">Materials supplied<textarea id="supplier-materials" rows="3" placeholder="One material per line"></textarea></label>
