@@ -6,9 +6,9 @@ import math
 import os
 import re
 import secrets
-import ssl
 import time
 from datetime import date, timedelta
+from contextlib import contextmanager
 from functools import wraps
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import CookieError, SimpleCookie
@@ -38,6 +38,9 @@ PAYMENTS_FILE = ROOT / "data" / "payments.json"
 SESSION_COOKIE_MAX_AGE = 12 * 60 * 60
 _sessions = {}
 _sessions_lock = Lock()
+_database_pool_lock = Lock()
+_database_pool = None
+_database_pool_url = None
 PROJECTS_FILE.parent.mkdir(exist_ok=True)
 _store_read_state = local()
 
@@ -73,8 +76,9 @@ def load_database_cache(state, database_url):
     if state["database_loaded"]:
         return
 
-    connection = connect_to_database(database_url)
-    state["connection"] = connection
+    connection = state["connection"]
+    if connection is None:
+        raise RuntimeError("A database connection is required to load application data")
     ensure_database_table(connection)
     cursor = connection.cursor()
     try:
@@ -87,7 +91,6 @@ def load_database_cache(state, database_url):
         for collection, records in rows
     }
     state["database_loaded"] = True
-    connection.commit()
 
 
 def save_database_seeds(state):
@@ -106,7 +109,6 @@ def save_database_seeds(state):
         + " ON CONFLICT (collection) DO NOTHING"
     )
     execute_database(state["connection"], query, tuple(parameters))
-    state["connection"].commit()
 
 
 def cache_store_reads(function):
@@ -124,13 +126,15 @@ def cache_store_reads(function):
         }
         _store_read_state.value = state
         try:
-            result = function(*args, **kwargs)
-            save_database_seeds(state)
-            return result
+            if get_database_url():
+                with database_connection() as connection:
+                    state["connection"] = connection
+                    result = function(*args, **kwargs)
+                    save_database_seeds(state)
+                    return result
+            return function(*args, **kwargs)
         finally:
             _store_read_state.value = None
-            if state["connection"] is not None:
-                state["connection"].close()
 
     return wrapped
 
@@ -139,35 +143,72 @@ def get_database_url():
     return os.environ.get("DATABASE_URL", "").strip()
 
 
-def get_postgres_driver():
-    try:
-        from pg8000 import dbapi
-    except ImportError as error:
-        raise RuntimeError(
-            "DATABASE_URL is set, but pg8000 is not installed. "
-            "Install the project dependencies with `python -m pip install -r requirements.txt`."
-        ) from error
-    return dbapi
-
-
-def connect_to_database(database_url):
+def database_connection_kwargs(database_url):
     parsed_url = urlparse(database_url)
     if parsed_url.scheme not in {"postgres", "postgresql"} or not parsed_url.hostname:
         raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
 
     query = parse_qs(parsed_url.query)
     sslmode = query.get("sslmode", ["prefer"])[0]
-    ssl_context = None if sslmode == "disable" else ssl.create_default_context()
-    driver = get_postgres_driver()
-    return driver.connect(
-        user=unquote(parsed_url.username or ""),
-        password=unquote(parsed_url.password or ""),
-        host=parsed_url.hostname,
-        port=parsed_url.port or 5432,
-        database=unquote(parsed_url.path.lstrip("/")),
-        ssl_context=ssl_context,
-        timeout=20,
-    )
+    return {
+        "user": unquote(parsed_url.username or ""),
+        "password": unquote(parsed_url.password or ""),
+        "host": parsed_url.hostname,
+        "port": parsed_url.port or 5432,
+        "database": unquote(parsed_url.path.lstrip("/")),
+        "sslmode": sslmode,
+        "connect_timeout": 20,
+    }
+
+
+def get_database_pool():
+    global _database_pool, _database_pool_url
+    database_url = get_database_url()
+    connection_kwargs = database_connection_kwargs(database_url)
+
+    with _database_pool_lock:
+        if _database_pool is not None and _database_pool_url == database_url:
+            return _database_pool
+
+        if _database_pool is not None:
+            _database_pool.close()
+
+        try:
+            from psycopg_pool import ConnectionPool
+        except ImportError as error:
+            raise RuntimeError(
+                "DATABASE_URL is set, but psycopg is not installed. "
+                "Install the project dependencies with `python -m pip install -r requirements.txt`."
+            ) from error
+
+        _database_pool = ConnectionPool(
+            kwargs=connection_kwargs,
+            min_size=1,
+            max_size=10,
+            timeout=20,
+            open=True,
+        )
+        _database_pool_url = database_url
+        return _database_pool
+
+
+def warm_database_pool():
+    if not get_database_url():
+        return
+    with database_connection() as connection:
+        ensure_database_table(connection)
+        ensure_admin_users_table(connection)
+
+
+@contextmanager
+def database_connection():
+    with get_database_pool().connection() as connection:
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
 
 
 def execute_database(connection, query, parameters=None, fetchone=False):
@@ -210,26 +251,21 @@ def admin_accounts_exist():
     database_url = get_database_url()
     if not database_url:
         raise RuntimeError("DATABASE_URL is not configured")
-    connection = connect_to_database(database_url)
-    try:
+    with database_connection() as connection:
         ensure_admin_users_table(connection)
         row = execute_database(
             connection,
             "SELECT EXISTS (SELECT 1 FROM admin_users)",
             fetchone=True,
         )
-        connection.commit()
         return bool(row and row[0])
-    finally:
-        connection.close()
 
 
 def read_admin_user(login_id):
     database_url = get_database_url()
     if not database_url:
         raise RuntimeError("DATABASE_URL is not configured")
-    connection = connect_to_database(database_url)
-    try:
+    with database_connection() as connection:
         ensure_admin_users_table(connection)
         row = execute_database(
             connection,
@@ -238,20 +274,16 @@ def read_admin_user(login_id):
             (login_id,),
             fetchone=True,
         )
-        connection.commit()
         if row is None:
             return None
         return {"login_id": row[0], "password_hash": row[1]}
-    finally:
-        connection.close()
 
 
 def create_first_admin(login_id, password_hash):
     database_url = get_database_url()
     if not database_url:
         raise RuntimeError("DATABASE_URL is not configured")
-    connection = connect_to_database(database_url)
-    try:
+    with database_connection() as connection:
         ensure_admin_users_table(connection)
         execute_database(connection, "LOCK TABLE admin_users IN EXCLUSIVE MODE")
         row = execute_database(
@@ -260,24 +292,19 @@ def create_first_admin(login_id, password_hash):
             fetchone=True,
         )
         if row and row[0]:
-            connection.commit()
             return False
         execute_database(
             connection,
             "INSERT INTO admin_users (login_id, password_hash) VALUES (%s, %s)",
             (login_id, password_hash),
         )
-        connection.commit()
         return True
-    finally:
-        connection.close()
 
 
 def read_database_store(file_path, database_url):
     collection = file_path.stem
     seed_records = read_store_from_file(file_path)
-    connection = connect_to_database(database_url)
-    try:
+    with database_connection() as connection:
         ensure_database_table(connection)
         execute_database(
             connection,
@@ -291,9 +318,6 @@ def read_database_store(file_path, database_url):
             (collection,),
             fetchone=True,
         )
-        connection.commit()
-    finally:
-        connection.close()
     if row is None:
         raise RuntimeError(f"Database collection {collection!r} could not be loaded")
     return json.loads(row[0]) if isinstance(row[0], str) else row[0]
@@ -309,8 +333,7 @@ def read_store_from_file(file_path):
 def write_store(file_path, records):
     database_url = get_database_url()
     if database_url:
-        connection = connect_to_database(database_url)
-        try:
+        with database_connection() as connection:
             ensure_database_table(connection)
             execute_database(
                 connection,
@@ -318,9 +341,6 @@ def write_store(file_path, records):
                 "ON CONFLICT (collection) DO UPDATE SET records = EXCLUDED.records",
                 (file_path.stem, json.dumps(records)),
             )
-            connection.commit()
-        finally:
-            connection.close()
         return
     file_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
 
@@ -329,8 +349,7 @@ def database_collection_exists(file_path):
     database_url = get_database_url()
     if not database_url:
         return file_path.exists()
-    connection = connect_to_database(database_url)
-    try:
+    with database_connection() as connection:
         ensure_database_table(connection)
         row = execute_database(
             connection,
@@ -338,10 +357,7 @@ def database_collection_exists(file_path):
             (file_path.stem,),
             fetchone=True,
         )
-        connection.commit()
         return row is not None
-    finally:
-        connection.close()
 
 
 def new_customer_project_record(records, project=None, customer=None):
@@ -3052,6 +3068,7 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
     address = (host, port)
+    warm_database_pool()
     print(f"Super Construction is running at http://{host}:{port}")
     ThreadingHTTPServer(address, ConstructionHandler).serve_forever()
 
