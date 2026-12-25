@@ -865,6 +865,48 @@ def validate_invoice_payment(invoice, payment):
     invoice["status"] = "Paid" if invoice["balance"] == 0 else "Partially paid"
 
 
+def allocate_project_advances(project_id, invoice_total, payments, invoices):
+    applied_by_advance = {}
+    for invoice in invoices:
+        for payment in invoice.get("payments", []):
+            advance_id = payment.get("advance_payment_id")
+            if advance_id:
+                applied_by_advance[advance_id] = round(
+                    applied_by_advance.get(advance_id, 0) + float(payment.get("amount", 0)), 2
+                )
+
+    remaining_invoice_balance = round(float(invoice_total), 2)
+    applied_payments = []
+    advances = sorted(
+        (
+            payment for payment in payments
+            if payment.get("kind") == "Advance"
+            and payment.get("direction") == "Incoming"
+            and payment.get("project_id") == project_id
+        ),
+        key=lambda payment: (payment.get("date", ""), payment.get("id", "")),
+    )
+    for advance in advances:
+        available = round(
+            float(advance.get("amount", 0)) - applied_by_advance.get(advance.get("id"), 0), 2
+        )
+        amount = min(remaining_invoice_balance, max(0, available))
+        if amount <= 0:
+            continue
+        applied_payments.append({
+            "amount": amount,
+            "method": advance.get("method", ""),
+            "date": advance.get("date", ""),
+            "kind": "Advance",
+            "advance_payment_id": advance.get("id", ""),
+        })
+        remaining_invoice_balance = round(remaining_invoice_balance - amount, 2)
+        if remaining_invoice_balance <= 0:
+            break
+    applied_amount = round(float(invoice_total) - remaining_invoice_balance, 2)
+    return applied_payments, applied_amount, remaining_invoice_balance
+
+
 def validate_material(material):
     if not isinstance(material, dict):
         raise ValueError("Material details must be an object")
@@ -2252,6 +2294,12 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                 self.send_json({"error": f"This estimate was already converted to {estimate['converted_invoice_id']}."}, 409)
                 return
             issue_date = date.today()
+            invoice_payments, advance_amount, balance = allocate_project_advances(
+                estimate["project_id"],
+                estimate["total"],
+                read_payments(),
+                read_invoices(),
+            )
             invoice = {
                 "id": next_invoice_id(),
                 "estimate_id": estimate["id"],
@@ -2265,10 +2313,11 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                 "gst_amount": estimate["gst_amount"],
                 "notes": estimate.get("notes", ""),
                 "total": estimate["total"],
-                "paid_amount": 0,
-                "balance": estimate["total"],
-                "status": "Paid" if estimate["total"] == 0 else "Unpaid",
-                "payments": [],
+                "advance_amount": advance_amount,
+                "paid_amount": advance_amount,
+                "balance": balance,
+                "status": "Paid" if balance == 0 else "Partially paid" if advance_amount else "Unpaid",
+                "payments": invoice_payments,
                 "issue_date": issue_date.isoformat(),
                 "due_date": (issue_date + timedelta(days=30)).isoformat(),
             }
@@ -2444,6 +2493,23 @@ class ConstructionHandler(SimpleHTTPRequestHandler):
                     record, balance = apply_salary_payment(employee, payment)
                     write_employees(employees)
                     self.send_json({"kind": kind, "reference": payment["month"], "payment": record, "balance": balance}, 201)
+                    return
+                if kind == "Advance":
+                    allowed_fields = {
+                        "kind", "party_name", "project_id", "amount",
+                        "method", "date", "reference", "notes",
+                    }
+                    if set(payment) != allowed_fields:
+                        raise ValueError("Provide complete advance payment details")
+                    payment.update({"direction": "Incoming", "category": "Advance"})
+                    validate_other_payment(payment)
+                    if not payment["project_id"]:
+                        raise ValueError("Select the project for this advance payment")
+                    payment["kind"] = "Advance"
+                    payment["id"] = next_id(read_payments(), "PAY")
+                    payment["created_at"] = date.today().isoformat()
+                    write_payments(read_payments() + [payment])
+                    self.send_json(payment, 201)
                     return
                 if kind != "Other":
                     raise ValueError("Select a valid payment type")

@@ -95,7 +95,7 @@ function renderInvoices() {
       <td>${formatDate(invoice.issue_date)}</td>
       <td>${formatDate(invoice.due_date)}</td>
       <td><strong class="estimate-amount">${formatCurrency(invoice.total)}</strong></td>
-      <td>${formatCurrency(invoice.paid_amount)}</td>
+      <td>${formatCurrency(invoice.paid_amount)}${Number(invoice.advance_amount) > 0 ? `<small class="estimate-project-id">${formatCurrency(invoice.advance_amount)} advance</small>` : ""}</td>
       <td><strong class="${Number(invoice.balance) > 0 ? "balance-due" : "balance-clear"}">${formatCurrency(invoice.balance)}</strong></td>
       <td><span class="project-status ${statusClass}">${escapeHtml(status)}</span></td>
       <td><div class="row-actions">${paymentAction}<button type="button" class="row-button print" data-print="${escapeHtml(invoice.id)}">Print</button></div></td>
@@ -146,17 +146,21 @@ function openPrintPreview(invoice) {
     <td>${formatCurrency(item.unit_price)}</td>
     <td>${formatCurrency(item.amount)}</td>
   </tr>`).join("");
+  const advanceAmount = Number(invoice.advance_amount ?? (invoice.payments || [])
+    .filter((payment) => payment.kind === "Advance")
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
+  const additionalPayments = Math.max(0, Number(invoice.paid_amount || 0) - advanceAmount);
   const paymentRows = (invoice.payments || []).map((payment) => `<tr>
-    <td>${formatDate(payment.date)}</td><td>${escapeHtml(payment.method)}</td><td>${formatCurrency(payment.amount)}</td>
+    <td>${formatDate(payment.date)}</td><td>${payment.kind === "Advance" ? `Advance · ${escapeHtml(payment.method)}` : escapeHtml(payment.method)}</td><td>${formatCurrency(payment.amount)}</td>
   </tr>`).join("");
   const paymentHistory = paymentRows
     ? `<section class="print-payment-history"><strong>Payment history</strong><table class="print-items"><thead><tr><th>Date</th><th>Method</th><th>Amount</th></tr></thead><tbody>${paymentRows}</tbody></table></section>`
     : "";
   document.querySelector("#invoice-print-content").innerHTML = `
-    <header class="print-brand"><div class="print-company"><span class="print-brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 26V13l11-8 11 8v13h-7v-8h-8v8H5Z"/></svg></span><div><strong>SUPER CONSTRUCTION</strong><span>Construction Management &amp; Billing</span></div></div><div class="print-document-title"><span>TAX INVOICE</span><strong>${escapeHtml(invoice.id)}</strong></div></header>
+    <header class="print-brand"><div class="print-company"><span class="print-brand-mark"><img class="print-brand-logo" src="/logo.svg" alt="Super Construction logo"></span><div><strong>SUPER CONSTRUCTION</strong><span>Construction Management &amp; Billing</span></div></div><div class="print-document-title"><span>TAX INVOICE</span><strong>${escapeHtml(invoice.id)}</strong></div></header>
     <div class="print-estimate-meta"><div><span>Project</span><strong>${escapeHtml(invoice.project_name)}</strong><small>${escapeHtml(invoice.project_id)}</small></div><div><span>Issue date</span><strong>${formatDate(invoice.issue_date)}</strong></div><div><span>Due date</span><strong>${formatDate(invoice.due_date)}</strong></div></div>
     <table class="print-items"><thead><tr><th>Description</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table>
-    <div class="print-summary"><div><span>Subtotal</span><strong>${formatCurrency(invoice.subtotal)}</strong></div><div><span>Discount (${escapeHtml(invoice.discount_percent)}%)</span><strong>− ${formatCurrency(invoice.discount_amount)}</strong></div><div><span>GST (${escapeHtml(invoice.gst_percent)}%)</span><strong>${formatCurrency(invoice.gst_amount)}</strong></div><div><span>Invoice total</span><strong>${formatCurrency(invoice.total)}</strong></div><div><span>Paid</span><strong>${formatCurrency(invoice.paid_amount)}</strong></div><div class="print-grand-total"><span>Balance due</span><strong>${formatCurrency(invoice.balance)}</strong></div></div>
+    <div class="print-summary"><div><span>Subtotal</span><strong>${formatCurrency(invoice.subtotal)}</strong></div><div><span>Discount (${escapeHtml(invoice.discount_percent)}%)</span><strong>− ${formatCurrency(invoice.discount_amount)}</strong></div><div><span>GST (${escapeHtml(invoice.gst_percent)}%)</span><strong>${formatCurrency(invoice.gst_amount)}</strong></div><div><span>Invoice total</span><strong>${formatCurrency(invoice.total)}</strong></div><div><span>Advance received</span><strong>${formatCurrency(advanceAmount)}</strong></div><div><span>Additional payments</span><strong>${formatCurrency(additionalPayments)}</strong></div><div class="print-grand-total"><span>Remaining amount to pay</span><strong>${formatCurrency(invoice.balance)}</strong></div></div>
     ${paymentHistory}
     ${invoice.notes ? `<section class="print-notes"><strong>Notes</strong><p>${escapeHtml(invoice.notes)}</p></section>` : ""}
     <footer class="print-footer">Thank you for your business.</footer>`;

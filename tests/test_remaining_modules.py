@@ -22,6 +22,7 @@ class RemainingModuleApiTests(unittest.TestCase):
         "CUSTOMERS_FILE",
         "PROJECTS_FILE",
         "CUSTOMER_PROJECTS_FILE",
+        "ESTIMATES_FILE",
         "INVOICES_FILE",
         "MATERIALS_FILE",
         "EXPENSES_FILE",
@@ -294,6 +295,58 @@ class RemainingModuleApiTests(unittest.TestCase):
         self.assertEqual(len(ledger), 1)
         self.assertEqual(ledger[0]["direction"], "Outgoing")
         self.assertEqual(ledger[0]["reference"], "SUP-INV-1")
+
+    def test_project_advance_is_applied_to_invoices_once_and_carries_forward(self):
+        status, advance = self.request("/api/payments", "POST", {
+            "kind": "Advance",
+            "party_name": "Test customer",
+            "project_id": "PRJ-900",
+            "amount": 700,
+            "method": "UPI",
+            "date": "2026-04-10",
+            "reference": "ADV-001",
+            "notes": "",
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual(advance["direction"], "Incoming")
+        self.assertEqual(advance["kind"], "Advance")
+
+        def create_invoice(project_id, amount):
+            status, estimate = self.request("/api/estimates", "POST", {
+                "project_id": project_id,
+                "valid_until": "2099-12-31",
+                "status": "Accepted",
+                "discount_percent": 0,
+                "gst_percent": 0,
+                "notes": "",
+                "items": [{
+                    "description": "Construction work",
+                    "category": "Labour",
+                    "quantity": 1,
+                    "unit": "job",
+                    "unit_price": amount,
+                }],
+            })
+            self.assertEqual(status, 201)
+            return self.request(
+                "/api/estimates/{}/convert".format(estimate["id"]), "POST"
+            )
+
+        status, first_invoice = create_invoice("PRJ-900", 500)
+        self.assertEqual(status, 201)
+        self.assertEqual(first_invoice["advance_amount"], 500)
+        self.assertEqual(first_invoice["paid_amount"], 500)
+        self.assertEqual(first_invoice["balance"], 0)
+
+        status, second_invoice = create_invoice("PRJ-900", 500)
+        self.assertEqual(status, 201)
+        self.assertEqual(second_invoice["advance_amount"], 200)
+        self.assertEqual(second_invoice["balance"], 300)
+
+        status, unrelated_invoice = create_invoice("PRJ-901", 100)
+        self.assertEqual(status, 201)
+        self.assertEqual(unrelated_invoice["advance_amount"], 0)
+        self.assertEqual(unrelated_invoice["balance"], 100)
 
     def test_attendance_wage_snapshot_drives_payroll_and_project_report(self):
         status, employee = self.request("/api/employees", "POST", {

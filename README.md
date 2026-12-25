@@ -38,6 +38,13 @@ hashes, or assignments. A customer assigned to multiple projects remains
 assigned to each project; legacy project-only and customer-only records are
 preserved.
 
+Admins can record a customer advance from **Payments** by selecting **Advance**
+and assigning it to a project. When an accepted estimate for that project is
+converted to an invoice, available advances are applied automatically; any
+unused amount remains available for a later invoice. The invoice shows the
+advance, other payments, and remaining amount due, and includes the company
+logo when printed or saved as a PDF.
+
 Sessions are held in memory and expire after 12 hours; customers and admins
 will need to sign in again after the app restarts.
 

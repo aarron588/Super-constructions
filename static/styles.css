@@ -433,7 +433,7 @@ h1 span { color: #e9ad35; font-size: 18px; vertical-align: 3px; }
 .print-brand { display: flex; justify-content: space-between; gap: 20px; padding-bottom: 18px; border-bottom: 2px solid #39485f; }
 .print-company { display: flex; align-items: center; gap: 10px; }
 .print-brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 8px; background: #edf1ff; }
-.print-brand-mark svg { width: 25px; height: 25px; fill: #5874ea; }
+.print-brand-logo { width: 25px; height: 25px; }
 .print-brand strong, .print-brand span, .print-document-title strong, .print-document-title span { display: block; }
 .print-brand > div:first-child strong { font-size: 18px; letter-spacing: .04em; }
 .print-brand > div:first-child span { margin-top: 5px; color: #7d899a; font-size: 10px; }
