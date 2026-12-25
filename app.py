@@ -155,7 +155,7 @@ def database_connection_kwargs(database_url):
         "password": unquote(parsed_url.password or ""),
         "host": parsed_url.hostname,
         "port": parsed_url.port or 5432,
-        "database": unquote(parsed_url.path.lstrip("/")),
+        "dbname": unquote(parsed_url.path.lstrip("/")),
         "sslmode": sslmode,
         "connect_timeout": 20,
     }

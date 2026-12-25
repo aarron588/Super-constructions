@@ -188,7 +188,7 @@ class NeonStoreTests(unittest.TestCase):
             "password": "secret",
             "host": "db.example",
             "port": 5432,
-            "database": "construction",
+            "dbname": "construction",
             "sslmode": "require",
             "connect_timeout": 20,
         })
