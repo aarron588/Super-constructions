@@ -618,7 +618,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* A warmer, more confident visual system for the construction workspace. */
 :root {
   color: #1d2c25;
-  background: #f3f5f2;
+  background: #f3f7fd;
   --muted: #748278;
   --line: #e4eae5;
   --navy: #1d2c25;
@@ -627,8 +627,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 body {
   background:
-    radial-gradient(ellipse at 82% 0, rgba(220, 235, 224, .52), transparent 34rem),
-    #f3f5f2;
+    radial-gradient(ellipse at 82% 0, rgba(218, 232, 250, .52), transparent 34rem),
+    #f3f7fd;
   color: #1d2c25;
 }
 
@@ -886,11 +886,11 @@ h1 { color: #1d3026; font-size: clamp(25px, 2.5vw, 33px); }
   --navy: #1d3026;
   --blue: #256b4f;
   color: #23352a;
-  background: #f4f6f4;
+  background: #f3f7fd;
 }
 
 body {
-  background: #f4f6f4;
+  background: #f3f7fd;
   color: #23352a;
   font-size: 14px;
 }
